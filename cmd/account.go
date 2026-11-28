@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"net/url"
 
 	"github.com/spf13/cobra"
 
@@ -93,26 +92,18 @@ func newAuthedAccountListCmd(use, endpoint string, headers []string, keys ...str
 }
 
 func newAccountEmailCheckCmd() *cobra.Command {
-	var email string
 	cmd := &cobra.Command{
 		Use:     "email-check",
-		Short:   "Check whether an email exists and still needs a password hash",
-		Example: "  quickpod account email-check --email you@example.com",
+		Short:   "No longer available (account lookups were removed)",
+		Long:    "Looking up whether an account exists for an e-mail address is no longer available. To sign in, use 'quickpod auth login --api-key'. To create an account, use the QuickPod console at " + consoleURL + ".",
+		Example: "  quickpod auth login --api-key qpk_...",
+		// Old invocations (--email) still get the pointer.
+		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if email == "" {
-				return fmt.Errorf("--email is required")
-			}
-			ctx := context.Background()
-			query := url.Values{}
-			query.Set("email", email)
-			var response map[string]any
-			if err := getJSONQuery(ctx, "/email_check", query, false, &response); err != nil {
-				return err
-			}
-			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, [][]string{{"email", email}, {"exists", app.StringValue(response["exists"])}})
+			fmt.Fprintf(cmd.OutOrStdout(), "Account lookups are no longer available. To sign in, use 'quickpod auth login --api-key'. To create an account, use %s\n", consoleURL)
+			return nil
 		},
 	}
-	cmd.Flags().StringVar(&email, "email", "", "email address to check")
 	return cmd
 }
 
