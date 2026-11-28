@@ -116,31 +116,21 @@ func newAccountEmailCheckCmd() *cobra.Command {
 	return cmd
 }
 
+const contactFormURL = "https://quickpod.io/contact"
+
 func newAccountContactCmd() *cobra.Command {
-	var name string
-	var email string
-	var company string
-	var message string
 	cmd := &cobra.Command{
 		Use:     "contact",
-		Short:   "Send a contact request",
-		Example: "  quickpod account contact --name 'Jane Doe' --email jane@example.com --message 'Need help with billing'",
+		Short:   "Show how to contact QuickPod (website contact form)",
+		Long:    "Messages to QuickPod are sent through the contact form on the website at " + contactFormURL + ". The form needs a browser verification challenge, so the CLI no longer sends contact requests itself.",
+		Example: "  quickpod account contact",
+		// Old invocations (--name/--email/--company/--message) still get the pointer.
+		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if name == "" || email == "" || message == "" {
-				return fmt.Errorf("--name, --email, and --message are required")
-			}
-			ctx := context.Background()
-			var response map[string]any
-			if err := postJSON(ctx, "/update/contact", map[string]any{"name": name, "email": email, "company": company, "message": message}, false, &response); err != nil {
-				return err
-			}
-			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, [][]string{{"result", firstNonEmpty(app.StringValue(response["result"]), app.StringValue(response["message"]))}})
+			fmt.Fprintf(cmd.OutOrStdout(), "Contact requests are sent through the website contact form: %s\n", contactFormURL)
+			return nil
 		},
 	}
-	cmd.Flags().StringVar(&name, "name", "", "contact name")
-	cmd.Flags().StringVar(&email, "email", "", "contact email")
-	cmd.Flags().StringVar(&company, "company", "", "company name")
-	cmd.Flags().StringVar(&message, "message", "", "message body")
 	return cmd
 }
 
