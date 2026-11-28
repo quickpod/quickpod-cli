@@ -389,7 +389,7 @@ export QUICKPOD_OUTPUT=json
 - `templates`: list, save, delete, community flag
 - `machines`: list, contracts, listing updates, privileged access
 - `storage`: servers and user volumes
-- `account`: metrics, history, contact, email check, API key reset (e-mail verification is in the console)
+- `account`: metrics, history, API key reset (e-mail verification is in the console; account lookups by e-mail were removed, `quickpod account email-check` only prints how to sign in or sign up; contact requests go through the website form at https://quickpod.io/contact, `quickpod account contact` prints the link)
 - `security`: 2FA status and setup
 - `store`: host store listing and upsert
 
