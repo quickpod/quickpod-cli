@@ -29,7 +29,7 @@ var rootCmd = &cobra.Command{
 
 It covers machine discovery, pods, templates, user account workflows, host machine listing,
 user storage volumes, host store metadata, and user security operations.`,
-	Example: `  quickpod auth login --email you@example.com
+	Example: `  quickpod auth login --api-key qpk_...
 	quickpod search gpu --type A100 --max-hourly 2.5 --limit 10
 	quickpod pods list --kind gpu
 	quickpod templates list --scope my --kind gpu
@@ -59,7 +59,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&configPath, "config", defaultConfigPath, "config file path")
 	rootCmd.PersistentFlags().StringVar(&baseURLOverride, "base-url", "", "override the QuickPod API base URL")
 	rootCmd.PersistentFlags().StringVar(&tokenOverride, "token", "", "override the stored auth token or API key for this invocation")
-	rootCmd.PersistentFlags().StringVar(&apiKeyOverride, "api-key", "", "override the stored secure API key for this invocation")
+	rootCmd.PersistentFlags().StringVar(&apiKeyOverride, "api-key", "", "secure API key (qpk_...) for this invocation; with 'auth login' it is the key to validate and store")
 	rootCmd.PersistentFlags().StringVarP(&outputOverride, "output", "o", "", "output format: table or json")
 
 	rootCmd.AddCommand(newAuthCmd())
