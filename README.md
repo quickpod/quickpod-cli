@@ -14,7 +14,7 @@ Base API:
 
 - Search rentable or occupied GPU and CPU offers
 - Inspect public catalog data like GPU types, pricing, distribution, locations, and host stores
-- Log in, sign up, store tokens locally, and inspect the authenticated profile
+- Sign in with an API key, store it locally, and inspect the authenticated profile
 - List, create, reset, rename, start, stop, restart, destroy, and inspect pods, with `get` and `--wide` views
 - List, create, scale, inspect, and operate pod clusters and cluster services
 - List, create, inspect, update, delete, and tail logs for serverless endpoints
@@ -118,9 +118,9 @@ The CLI stores its auth credential in:
 ~/.config/quickpod-cli/config.json
 ```
 
-That credential can be either:
-- A bearer token returned by `quickpod auth login`
-- A secure API key beginning with `qpk_`
+The file is written with permissions `0600`. The credential is normally a secure API key
+beginning with `qpk_`, stored by `quickpod auth login`. A bearer token stored by an older
+CLI version (password login) keeps working until it expires; then sign in again with an API key.
 
 You can also override runtime settings with environment variables:
 
@@ -135,20 +135,28 @@ If both `QUICKPOD_TOKEN` and `QUICKPOD_API_KEY` are set, the API key wins.
 
 ## Quick Start
 
-Log in interactively:
+The CLI signs in with an API key. Password login was removed: console logins now need a
+browser verification challenge (captcha), which a terminal cannot complete.
+
+1. Open the QuickPod console at https://console.quickpod.io and go to
+   **Settings > Keys > Secure API Keys**
+   ([direct link](https://console.quickpod.io/settings?tab=keys)).
+2. Click **Create API key**, choose the scopes you need, and copy the key (it starts with
+   `qpk_` and is shown only once).
+3. Sign in:
 
 ```bash
-./quickpod auth login --email you@example.com
+./quickpod auth login                      # prompts for the key (hidden input)
+./quickpod auth login --api-key qpk_...    # or pass it as a flag
+QUICKPOD_API_KEY=qpk_... ./quickpod auth login
 ```
 
-If the account has two-factor enabled, the CLI completes the login challenge as well:
+The key is checked against the API (`GET /update/auth/me` with `X-API-Key`) before it is saved;
+a rejected key is never stored. Commands outside the key's scopes are refused by the API.
 
-```bash
-./quickpod auth login --email you@example.com --two-factor-code 123456
-```
-
-For email-based 2FA, the first login call triggers the email challenge and then prompts for the code.
-For TOTP-based 2FA, the CLI prompts immediately unless `--two-factor-code` is provided.
+Sign-up, password reset or change, and e-mail verification also need the captcha, so do them in
+the console at https://console.quickpod.io (`quickpod auth signup` and
+`quickpod account reverify-email` print this hint).
 
 Google OAuth login:
 
@@ -165,15 +173,15 @@ GitHub OAuth login:
 ```
 
 If the OAuth identity does not exist yet, the CLI handles the backend `signup_required` flow and prompts for `user` or `host` when needed.
-OAuth login also supports the same two-factor challenge flow as password login.
+OAuth login also handles two-factor challenges (`--two-factor-code`, or a prompt).
 
-Store an existing bearer token:
+Store an existing bearer token (no validation):
 
 ```bash
 ./quickpod auth set-token --value "$QUICKPOD_TOKEN"
 ```
 
-Store an existing secure API key:
+Store an existing secure API key without validating it:
 
 ```bash
 ./quickpod auth set-api-key --value "$QUICKPOD_API_KEY"
@@ -374,14 +382,14 @@ export QUICKPOD_OUTPUT=json
 
 ## Command Groups
 
-- `auth`: login, signup, me, logout, token or API-key handling
+- `auth`: API-key login, me, logout, token or API-key handling (sign-up is in the console)
 - `search`: rentable and occupied GPU or CPU offers
 - `catalog`: public types, pricing, distribution, locations, host stores
 - `pods`: list, history, create, reset, lifecycle, rename
 - `templates`: list, save, delete, community flag
 - `machines`: list, contracts, listing updates, privileged access
 - `storage`: servers and user volumes
-- `account`: metrics, history, contact, email check, API key reset, reverify email
+- `account`: metrics, history, contact, email check, API key reset (e-mail verification is in the console)
 - `security`: 2FA status and setup
 - `store`: host store listing and upsert
 

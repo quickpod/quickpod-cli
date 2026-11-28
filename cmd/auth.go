@@ -3,7 +3,9 @@ package cmd
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -13,14 +15,6 @@ import (
 
 	"quickpod-cli/internal/app"
 )
-
-type loginResponse struct {
-	AuthToken         string `json:"authToken"`
-	TwoFactorRequired bool   `json:"two_factor_required"`
-	TwoFactorMethod   string `json:"two_factor_method"`
-	Message           string `json:"message"`
-	Error             string `json:"error"`
-}
 
 type oauthExchangeResponse struct {
 	AuthToken         string `json:"authToken"`
@@ -133,123 +127,149 @@ func newAuthOAuthLoginCmd(provider string) *cobra.Command {
 	return cmd
 }
 
-func newAuthLoginCmd() *cobra.Command {
-	var email string
-	var password string
-	var twoFactorCode string
+const (
+	consoleURL        = "https://console.quickpod.io"
+	consoleAPIKeysURL = consoleURL + "/settings?tab=keys"
+)
 
+// apiKeyHelp tells users where to create the API key the CLI signs in with.
+var apiKeyHelp = "Create an API key in the QuickPod console under Settings > Keys > Secure API Keys > Create API key (" +
+	consoleAPIKeysURL + "). The key starts with qpk_ and is shown only once."
+
+type apiKeyLoginResult struct {
+	Profile      map[string]any
+	ScopeLimited bool
+}
+
+func newAuthLoginCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Log in with email and password, including two-factor challenges when required",
+		Short: "Sign in with a QuickPod API key",
+		Long: `Sign in with a QuickPod API key and store it in the CLI config file (mode 0600).
+
+The key is taken from --api-key, else from the QUICKPOD_API_KEY environment
+variable, else you are prompted for it (hidden input). It is checked against
+the API before it is saved.
+
+Password login is no longer supported: console logins need a browser
+verification challenge, so the CLI signs in with an API key instead.
+` + apiKeyHelp,
+		Example: "  quickpod auth login\n  quickpod auth login --api-key qpk_...\n  QUICKPOD_API_KEY=qpk_... quickpod auth login",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := context.Background()
-			if strings.TrimSpace(email) == "" {
-				return fmt.Errorf("--email is required")
-			}
-			if strings.TrimSpace(password) == "" {
-				secret, err := promptSecret("Password: ")
-				if err != nil {
-					return err
-				}
-				password = secret
-			}
-
-			response, err := performLogin(ctx, email, password, twoFactorCode)
+			key, err := resolveLoginAPIKey()
 			if err != nil {
 				return err
 			}
 
-			runtimeConfig.Token = response.AuthToken
-			if err := saveRuntimeConfig(); err != nil {
+			result, err := loginWithAPIKey(ctx, key)
+			if err != nil {
 				return err
 			}
-			apiClient.SetToken(response.AuthToken)
 
-			rows := [][]string{{"status", "logged in"}, {"base_url", runtimeConfig.BaseURL}}
-			if strings.TrimSpace(response.TwoFactorMethod) != "" {
-				rows = append(rows, []string{"2fa", response.TwoFactorMethod})
+			data := map[string]any{
+				"status":     "logged in",
+				"credential": "api_key",
+				"key_prefix": apiKeyDisplayPrefix(key),
+				"base_url":   runtimeConfig.BaseURL,
+				"config":     configPath,
 			}
-
-			return renderTableOrJSON(map[string]string{
-				"status":   "logged in",
-				"base_url": runtimeConfig.BaseURL,
-				"2fa":      firstNonEmpty(response.TwoFactorMethod, "none"),
-			}, []string{"KEY", "VALUE"}, rows)
+			rows := [][]string{
+				{"status", "logged in"},
+				{"credential", "API key"},
+				{"key_prefix", apiKeyDisplayPrefix(key)},
+				{"base_url", runtimeConfig.BaseURL},
+				{"config", configPath},
+			}
+			for _, field := range []string{"id", "name", "email"} {
+				if value := app.StringValue(result.Profile[field]); value != "" {
+					data[field] = result.Profile[field]
+					rows = append(rows, []string{field, value})
+				}
+			}
+			if result.ScopeLimited {
+				note := "key accepted, but it lacks the profile:read scope; commands outside its scopes will be refused"
+				data["note"] = note
+				rows = append(rows, []string{"note", note})
+			}
+			return renderTableOrJSON(data, []string{"KEY", "VALUE"}, rows)
 		},
 	}
-
-	cmd.Flags().StringVar(&email, "email", "", "QuickPod account email")
-	cmd.Flags().StringVar(&password, "password", "", "QuickPod password; if omitted you will be prompted")
-	cmd.Flags().StringVar(&twoFactorCode, "two-factor-code", "", "two-factor code for email or TOTP login; if omitted, interactive login will prompt when required")
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		message := err.Error()
+		for _, removed := range []string{"--email", "--password", "--two-factor-code"} {
+			if strings.Contains(message, removed) {
+				return fmt.Errorf("%v: password login was removed; the CLI now signs in with an API key ('quickpod auth login --api-key qpk_...'). %s", err, apiKeyHelp)
+			}
+		}
+		return err
+	})
 	return cmd
 }
 
-func performLogin(ctx context.Context, email string, password string, twoFactorCode string) (*loginResponse, error) {
-	response, err := sendLoginRequest(ctx, email, password, twoFactorCode)
+// resolveLoginAPIKey returns the API key from --api-key, QUICKPOD_API_KEY or a hidden prompt.
+func resolveLoginAPIKey() (string, error) {
+	if key := strings.TrimSpace(apiKeyOverride); key != "" {
+		return key, nil
+	}
+	if key := strings.TrimSpace(os.Getenv("QUICKPOD_API_KEY")); key != "" {
+		return key, nil
+	}
+	fmt.Fprintln(os.Stderr, apiKeyHelp)
+	key, err := promptSecret("API key: ")
 	if err != nil {
-		return nil, err
+		return "", fmt.Errorf("could not read the API key: %w", err)
 	}
-
-	if strings.TrimSpace(response.AuthToken) != "" {
-		return response, nil
+	if key == "" {
+		return "", fmt.Errorf("an API key is required. %s", apiKeyHelp)
 	}
-
-	if !response.TwoFactorRequired {
-		if response.Error != "" {
-			return nil, fmt.Errorf(response.Error)
-		}
-		if response.Message != "" {
-			return nil, fmt.Errorf(response.Message)
-		}
-		return nil, fmt.Errorf("login succeeded but no auth token was returned")
-	}
-
-	method := firstNonEmpty(response.TwoFactorMethod, "unknown")
-	message := firstNonEmpty(response.Message, "Two-factor verification is required")
-	if strings.TrimSpace(twoFactorCode) != "" {
-		return nil, fmt.Errorf("two-factor login challenge for %s was not completed: %s", method, message)
-	}
-
-	fmt.Fprintf(os.Stdout, "%s (%s)\n", message, method)
-	code, err := promptSecret("Two-factor code: ")
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(code) == "" {
-		return nil, fmt.Errorf("two-factor code is required to complete login")
-	}
-
-	response, err = sendLoginRequest(ctx, email, password, code)
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(response.AuthToken) == "" {
-		if response.Error != "" {
-			return nil, fmt.Errorf(response.Error)
-		}
-		if response.Message != "" {
-			return nil, fmt.Errorf(response.Message)
-		}
-		return nil, fmt.Errorf("two-factor verification completed but no auth token was returned")
-	}
-	response.TwoFactorMethod = method
-	return response, nil
+	return key, nil
 }
 
-func sendLoginRequest(ctx context.Context, email string, password string, twoFactorCode string) (*loginResponse, error) {
-	requestBody := map[string]any{
-		"email":    email,
-		"password": password,
-	}
-	if strings.TrimSpace(twoFactorCode) != "" {
-		requestBody["two_factor_code"] = strings.TrimSpace(twoFactorCode)
+// loginWithAPIKey validates key against GET /update/auth/me (sent as X-API-Key)
+// and, when the API accepts it, stores it as the CLI credential.
+func loginWithAPIKey(ctx context.Context, key string) (*apiKeyLoginResult, error) {
+	key = strings.TrimSpace(key)
+	if !app.IsAPIKeyCredential(key) || len(key) <= len("qpk_") {
+		return nil, fmt.Errorf("this does not look like a QuickPod API key (it should start with qpk_). %s", apiKeyHelp)
 	}
 
-	var response loginResponse
-	if err := postJSON(ctx, "/update/auth/login", requestBody, false, &response); err != nil {
+	result := &apiKeyLoginResult{}
+	client := app.NewClient(runtimeConfig.BaseURL, key)
+	if err := client.Get(ctx, "/update/auth/me", nil, true, &result.Profile); err != nil {
+		var apiErr *app.APIError
+		switch {
+		case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized:
+			return nil, fmt.Errorf("the API rejected this API key (unknown, revoked or expired); nothing was saved. %s", apiKeyHelp)
+		case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(apiErr.Message), "scope"):
+			// The key authenticated but may not read the profile; it is still valid.
+			result.ScopeLimited = true
+			result.Profile = nil
+		default:
+			return nil, fmt.Errorf("could not validate the API key; nothing was saved: %w", err)
+		}
+	}
+
+	runtimeConfig.Token = key
+	if err := saveRuntimeConfig(); err != nil {
 		return nil, err
 	}
-	return &response, nil
+	if apiClient != nil {
+		apiClient.SetToken(key)
+	}
+	return result, nil
+}
+
+// apiKeyDisplayPrefix returns the public part of a key (qpk_<prefix>), never the secret.
+func apiKeyDisplayPrefix(key string) string {
+	if index := strings.Index(key, "."); index > 0 {
+		return key[:index]
+	}
+	if len(key) > 8 {
+		return key[:8] + "..."
+	}
+	return "qpk_..."
 }
 
 func performOAuthLogin(ctx context.Context, provider string, code string, redirectURI string, userType string, affiliatedWith string, twoFactorCode string) (*oauthExchangeResponse, error) {
@@ -394,63 +414,23 @@ func buildOAuthAuthorizationURL(provider string, clientID string, redirectURI st
 }
 
 func newAuthSignupCmd() *cobra.Command {
-	var name string
-	var email string
-	var password string
-	var userType string
-	var affiliatedWith string
-
 	cmd := &cobra.Command{
 		Use:   "signup",
-		Short: "Create a QuickPod account and store the returned auth token when available",
+		Short: "Create a QuickPod account (in the console)",
+		Long:  "Sign-up needs a browser verification challenge, so accounts are created in the QuickPod console at " + consoleURL + ". Then create an API key and run 'quickpod auth login'.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := context.Background()
-			if strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" {
-				return fmt.Errorf("--name and --email are required")
-			}
-			if strings.TrimSpace(password) == "" {
-				secret, err := promptSecret("Password: ")
-				if err != nil {
-					return err
-				}
-				password = secret
-			}
-
-			var response map[string]any
-			requestBody := map[string]any{
-				"name":           name,
-				"email":          email,
-				"password":       password,
-				"user_type":      userType,
-				"affiliatedwith": affiliatedWith,
-			}
-			if err := postJSON(ctx, "/update/auth/signup", requestBody, false, &response); err != nil {
-				return err
-			}
-
-			token := app.StringValue(response["authToken"])
-			if token != "" {
-				runtimeConfig.Token = token
-				if err := saveRuntimeConfig(); err != nil {
-					return err
-				}
-				apiClient.SetToken(token)
-			}
-
-			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, [][]string{
-				{"result", firstNonEmpty(app.StringValue(response["result"]), "signup successful")},
-				{"id", app.StringValue(response["id"])},
-				{"token_stored", boolString(token != "")},
-			})
+			return consoleOnlyError("Account sign-up")
 		},
 	}
-
-	cmd.Flags().StringVar(&name, "name", "", "display name")
-	cmd.Flags().StringVar(&email, "email", "", "QuickPod account email")
-	cmd.Flags().StringVar(&password, "password", "", "password; if omitted you will be prompted")
-	cmd.Flags().StringVar(&userType, "user-type", "user", "account type: user or host")
-	cmd.Flags().StringVar(&affiliatedWith, "affiliated-with", "", "optional affiliation code or source")
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		return consoleOnlyError("Account sign-up")
+	})
 	return cmd
+}
+
+// consoleOnlyError explains that an action now requires the console's browser verification challenge.
+func consoleOnlyError(action string) error {
+	return fmt.Errorf("%s needs a browser verification challenge and is no longer available in the CLI; please do it in the QuickPod console at %s", action, consoleURL)
 }
 
 func newAuthMeCmd() *cobra.Command {

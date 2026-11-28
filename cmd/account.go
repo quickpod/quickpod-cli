@@ -167,18 +167,11 @@ func newAccountResetAPIKeyCmd() *cobra.Command {
 func newAccountReverifyEmailCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "reverify-email",
-		Short:   "Trigger another verification email",
+		Short:   "Resend the verification e-mail (in the console)",
+		Long:    "Resending the verification e-mail needs a browser verification challenge, so it is done in the QuickPod console at " + consoleURL + ".",
 		Example: "  quickpod account reverify-email",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := requireAuth(); err != nil {
-				return err
-			}
-			ctx := context.Background()
-			var response map[string]any
-			if err := getJSON(ctx, "/update/reverify_email", true, &response); err != nil {
-				return err
-			}
-			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, [][]string{{"result", firstNonEmpty(app.StringValue(response["result"]), app.StringValue(response["message"]))}})
+			return consoleOnlyError("Resending the verification e-mail")
 		},
 	}
 	return cmd
