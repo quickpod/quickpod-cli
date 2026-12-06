@@ -6,17 +6,20 @@ import (
 	"net/url"
 
 	"github.com/spf13/cobra"
+
+	"quickpod-cli/internal/app"
 )
 
 func newStorageCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "storage",
-		Short:   "List storage servers and manage user volumes",
-		Example: "  quickpod storage servers\n  quickpod storage volumes list\n  quickpod storage volumes create --server-id 4 --name datasets --size-gb 250",
+		Short:   "List storage regions, storage servers and your volumes",
+		Example: "  quickpod storage servers\n  quickpod storage volumes list\n  quickpod storage regions",
 	}
 
 	cmd.AddCommand(newStorageServersCmd())
 	cmd.AddCommand(newStorageVolumesCmd())
+	cmd.AddCommand(newStorageRegionsCmd())
 	return cmd
 }
 
@@ -153,43 +156,58 @@ func newStorageVolumesGetCmd() *cobra.Command {
 }
 
 func newStorageVolumesCreateCmd() *cobra.Command {
-	var storageServerID int
-	var name string
-	var sizeGB int
-	var allowedHosts []string
-	var nfsOptions string
-
 	cmd := &cobra.Command{
-		Use:     "create",
-		Short:   "Provision a new user volume",
-		Example: "  quickpod storage volumes create --server-id 4 --name datasets --size-gb 250 --allowed-host 10.0.0.10",
+		Use:   "create",
+		Short: "Not available in the CLI: create volumes in the console",
+		Long: "Network volumes are encrypted with a passphrase that never leaves your browser: the\n" +
+			"console derives the key and sends only its wrapped form. The CLI cannot do that yet,\n" +
+			"so volumes are created in the console (Storage). `quickpod storage regions` shows where\n" +
+			"a volume can be created; `quickpod storage volumes list` shows your volumes.",
+		// The old --server-id / --allowed-host / --nfs-options flags are still
+		// accepted so that an old script gets this explanation, not a flag error.
+		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return fmt.Errorf("volumes are created in the console (https://console.quickpod.io, Storage): they are encrypted with a passphrase the CLI cannot handle yet. See `quickpod storage regions` for the available regions")
+		},
+	}
+	return cmd
+}
+
+func newStorageRegionsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "regions",
+		Short:   "List the regions network volumes can be created in",
+		Example: "  quickpod storage regions",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireAuth(); err != nil {
 				return err
 			}
-			if storageServerID <= 0 || name == "" || sizeGB <= 0 {
-				return fmt.Errorf("--server-id, --name, and --size-gb are required")
-			}
 			ctx := context.Background()
-			requestBody := map[string]any{
-				"storage_server_id": storageServerID,
-				"volume_name":       name,
-				"volume_size_gb":    sizeGB,
-				"allowed_hosts":     allowedHosts,
-				"nfs_options":       nfsOptions,
-			}
 			var response map[string]any
-			if err := postJSON(ctx, "/update/user_volumes", requestBody, true, &response); err != nil {
+			if err := getJSON(ctx, "/update/storage_regions", true, &response); err != nil {
 				return err
 			}
-			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedKeyValueRows(response, "id", "volume_name", "allocated_size_gb", "status", "mount_server", "docker_volume", "hourly_rate"))
+			suggested := app.StringValue(response["suggested"])
+			rows := [][]string{}
+			if regions, ok := response["regions"].([]any); ok {
+				for _, entry := range regions {
+					region, ok := entry.(map[string]any)
+					if !ok {
+						continue
+					}
+					name := app.StringValue(region["name"])
+					rows = append(rows, []string{
+						name,
+						app.StringValue(region["label"]),
+						boolString(app.BoolValue(region["available"])),
+						boolString(name != "" && name == suggested),
+						app.StringValue(region["description"]),
+					})
+				}
+			}
+			return renderTableOrJSON(response, []string{"REGION", "NAME", "AVAILABLE", "SUGGESTED", "DESCRIPTION"}, rows)
 		},
 	}
-	cmd.Flags().IntVar(&storageServerID, "server-id", 0, "storage server ID")
-	cmd.Flags().StringVar(&name, "name", "", "volume name")
-	cmd.Flags().IntVar(&sizeGB, "size-gb", 0, "volume size in GB")
-	cmd.Flags().StringSliceVar(&allowedHosts, "allowed-host", nil, "repeatable NFS allowed host entries")
-	cmd.Flags().StringVar(&nfsOptions, "nfs-options", "", "custom NFS options")
 	return cmd
 }
 

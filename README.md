@@ -20,7 +20,7 @@ Base API:
 - List, create, inspect, update, delete, and tail logs for serverless endpoints
 - List and manage templates, including community toggles
 - List machines, inspect contracts, update host listing settings, and use `get` and `--wide` views
-- List storage servers, inspect one server, and manage user volumes with `--wide` views
+- List storage regions and servers, and list, inspect and delete your volumes with `--wide` views
 - View account metrics, transactions, affiliations, audit history, and host earnings
 - Manage 2FA with email or TOTP flows
 
@@ -253,6 +253,26 @@ Create a CPU job:
 	--disk 20
 ```
 
+Create a pod straight from an image, with no template:
+
+```bash
+./quickpod pods create \
+	--kind gpu \
+	--image ghcr.io/owner/image:tag \
+	--offer 12345 \
+	--disk 100 \
+	--port 8675/http \
+	-e HF_TOKEN=hf_xxx \
+	-e MODE=fast \
+	--env-file ./pod.env
+```
+
+- `--image` takes the place of `--template` (one or the other). The pod runs a public image with the image's own entrypoint. Private registries still need a template.
+- `--port` / `-p` is repeatable: `8080`, `8080/http`, `8080/udp` or `8080:8080`. Each port gets a public port from the pod's range; inside the pod `QUICKPOD_PORT_<port>` holds it.
+- `--env` / `-e NAME=value` is repeatable, and `--env-file` reads `NAME=value` lines (`#` starts a comment). Values are sent exactly as given: spaces, quotes, `$` and backslashes are fine. A value cannot contain a line break. A variable given with `-e` wins over the same name in a file.
+- `--port`, `--env` and `--env-file` also work together with `--template`.
+- Works for `--kind gpu` and `--kind cpu`, pods and `--job`.
+
 Start or stop a pod:
 
 ```bash
@@ -283,6 +303,22 @@ Save a template from JSON:
 ```bash
 ./quickpod templates save --file ./template.json
 ```
+
+Machine mode and pause (Windows hosts):
+
+```bash
+./quickpod machines rent-mode --machine-id 15501
+./quickpod machines rent-mode --machine-id 15501 --set interruptible
+./quickpod machines pause --machine-id 15501
+./quickpod machines pause --machine-id 15501 --mode until_time --minutes 90
+./quickpod machines pause --machine-id 15501 --resume
+./quickpod machines pause-settings --machine-id 15501
+./quickpod machines pause-settings --machine-id 15501 --resume-idle-minutes 10 --pause-on-apps false
+```
+
+`rent-mode` is `interruptible` (interruptible pods only, you can pause at any time) or `on_demand` (rentals and interruptible pods). A pause stops interruptible pods while you use the PC; rentals are never touched. These need an API key with the `machines:read` / `machines:write` scopes.
+
+Privileged pod access is switched off on every machine and can no longer be switched on; `machines privileged` remains only for `--allow false`.
 
 List your machines and contracts:
 
@@ -343,15 +379,13 @@ Inspect referral activity and account history:
 ./quickpod account audit-log
 ```
 
-Create a storage volume:
+Storage regions:
 
 ```bash
-./quickpod storage volumes create \
-	--server-id 4 \
-	--name datasets \
-	--size-gb 250 \
-	--allowed-host 10.0.0.10
+./quickpod storage regions
 ```
+
+Network volumes are encrypted with a passphrase that never leaves your browser, so they are created in the console. `storage volumes create` explains this and exits; listing and inspecting volumes works from the CLI.
 
 2FA flows:
 
@@ -385,10 +419,10 @@ export QUICKPOD_OUTPUT=json
 - `auth`: API-key login, me, logout, token or API-key handling (sign-up is in the console)
 - `search`: rentable and occupied GPU or CPU offers
 - `catalog`: public types, pricing, distribution, locations, host stores
-- `pods`: list, history, create, reset, lifecycle, rename
+- `pods`: list, history, create (from a template or straight from an image, with ports and env), reset, lifecycle, rename
 - `templates`: list, save, delete, community flag
-- `machines`: list, contracts, listing updates, privileged access
-- `storage`: servers and user volumes
+- `machines`: list, contracts, listing updates, rent mode, pause and auto-pause settings
+- `storage`: regions, servers and your volumes (volumes are created in the console)
 - `account`: metrics, history, API key reset (e-mail verification is in the console; account lookups by e-mail were removed, `quickpod account email-check` only prints how to sign in or sign up; contact requests go through the website form at https://quickpod.io/contact, `quickpod account contact` prints the link)
 - `security`: 2FA status and setup
 - `store`: host store listing and upsert
