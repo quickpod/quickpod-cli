@@ -19,6 +19,10 @@ type podCreateOptions struct {
 	AltName       string
 	CouponCode    string
 	VolumeID      int
+	// VolumeKey is the opened key of VolumeID (base64 of 32 bytes), put there
+	// by the command after it asked for the passphrase.
+	VolumeKey       string
+	VolumeMountPath string
 }
 
 // buildPodCreateRequest checks the options and returns the request body.
@@ -91,7 +95,18 @@ func buildPodCreateRequest(o podCreateOptions) (map[string]any, error) {
 	}
 
 	if o.VolumeID > 0 {
+		if o.VolumeKey == "" {
+			return nil, fmt.Errorf("--volume-id needs the volume's key: the passphrase was not given")
+		}
+		mountPath := strings.TrimSpace(o.VolumeMountPath)
+		if mountPath == "" {
+			mountPath = volumeDefaultMountPath
+		}
 		body["volume_id"] = o.VolumeID
+		body["volume_key"] = o.VolumeKey
+		body["volume_mount_path"] = mountPath
+	} else if strings.TrimSpace(o.VolumeMountPath) != "" {
+		return nil, fmt.Errorf("--volume-mount-path goes with --volume-id")
 	}
 	return body, nil
 }

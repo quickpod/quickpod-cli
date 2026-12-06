@@ -15,7 +15,7 @@ func newPodsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "pods",
 		Short:   "Manage GPU and CPU pods",
-		Example: "  quickpod pods list --kind gpu --wide\n  quickpod pods get --kind gpu --pod POD_UUID\n  quickpod pods create --kind gpu --template TEMPLATE_UUID --offer 12345 --disk 50 --name trainer\n  quickpod pods logs --kind gpu --pod POD_UUID\n  quickpod pods destroy --kind cpu --pod POD_UUID",
+		Example: "  quickpod pods list --kind gpu --wide\n  quickpod pods get --kind gpu --pod POD_UUID\n  quickpod pods create --kind gpu --template TEMPLATE_UUID --offer 12345 --disk 50 --name trainer\n  quickpod pods logs --kind gpu --pod POD_UUID\n  quickpod pods access allow --pod POD_UUID\n  quickpod pods ssh-key --pod POD_UUID --out ~/.ssh/pod.pem\n  quickpod pods destroy --kind cpu --pod POD_UUID",
 	}
 
 	cmd.AddCommand(newPodsListCmd())
@@ -29,6 +29,8 @@ func newPodsCmd() *cobra.Command {
 	cmd.AddCommand(newPodLifecycleCmd("destroy"))
 	cmd.AddCommand(newPodLifecycleCmd("logs"))
 	cmd.AddCommand(newPodsRenameCmd())
+	cmd.AddCommand(newPodsAccessCmd())
+	cmd.AddCommand(newPodsSSHKeyCmd())
 
 	return cmd
 }
@@ -123,6 +125,16 @@ func newPodsGetCmd() *cobra.Command {
 			if !ok {
 				return fmt.Errorf("pod %q was not found in your %s pods", podRef, kind)
 			}
+			// The table is for reading on a screen: the pod's private key is
+			// not printed there (pods ssh-key saves it). JSON output is whole.
+			if runtimeConfig.Output != "json" && strings.TrimSpace(app.StringValue(item["ssh_private_key"])) != "" {
+				shown := make(map[string]any, len(item))
+				for key, value := range item {
+					shown[key] = value
+				}
+				shown["ssh_private_key"] = "[hidden: use `pods ssh-key`]"
+				item = shown
+			}
 			return renderTableOrJSON(item, []string{"KEY", "VALUE"}, orderedDisplayKeyValueRows(item, "id", "pod_uuid", "altname", "Names", "pod_type", "State", "Status", "hourly_cost", "machines_id", "offers_id", "public_ipaddr", "open_port_start", "open_port_end", "ssh_host", "storage_volume_name", "created_at"))
 		},
 	}
@@ -168,6 +180,7 @@ func newPodsCreateCmd() *cobra.Command {
 	var kind string
 	var job bool
 	var options podCreateOptions
+	var volumePassphraseFile string
 
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -188,11 +201,25 @@ func newPodsCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			ctx := context.Background()
+			if options.VolumeID > 0 {
+				// Check everything else first: the passphrase is asked for only
+				// when the request would otherwise be sent.
+				probe := options
+				probe.VolumeKey = "probe"
+				if _, err := buildPodCreateRequest(probe); err != nil {
+					return err
+				}
+				key, err := volumeKeyForRequest(ctx, options.VolumeID, volumePassphraseFile)
+				if err != nil {
+					return err
+				}
+				options.VolumeKey = key
+			}
 			requestBody, err := buildPodCreateRequest(options)
 			if err != nil {
 				return err
 			}
-			ctx := context.Background()
 			var response map[string]any
 			if err := postJSON(ctx, endpoint, requestBody, true, &response); err != nil {
 				return err
@@ -213,7 +240,9 @@ func newPodsCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&options.DockerOptions, "docker-options", "", "extra docker options (-p a:b, -e NAME=value, -h, --shm-size)")
 	cmd.Flags().StringVar(&options.AltName, "name", "", "friendly pod name")
 	cmd.Flags().StringVar(&options.CouponCode, "coupon", "", "coupon code")
-	cmd.Flags().IntVar(&options.VolumeID, "volume-id", 0, "optional attached user volume ID")
+	cmd.Flags().IntVar(&options.VolumeID, "volume-id", 0, "network volume to attach (asks for its passphrase)")
+	cmd.Flags().StringVar(&options.VolumeMountPath, "volume-mount-path", "", "where the volume appears in the pod (default "+volumeDefaultMountPath+")")
+	cmd.Flags().StringVar(&volumePassphraseFile, "volume-passphrase-file", "", "file holding the volume passphrase (instead of the prompt or "+volumePassphraseEnv+")")
 	return cmd
 }
 
@@ -271,6 +300,8 @@ func newPodsResetCmd() *cobra.Command {
 func newPodLifecycleCmd(action string) *cobra.Command {
 	var kind string
 	var podUUID string
+	var volumeID int
+	var volumePassphraseFile string
 
 	cmd := &cobra.Command{
 		Use:     action,
@@ -299,7 +330,18 @@ func newPodLifecycleCmd(action string) *cobra.Command {
 			query.Set("pod_uuid", podUUID)
 			ctx := context.Background()
 			var response map[string]any
-			if err := getJSONQuery(ctx, base, query, true, &response); err != nil {
+			if action == "start" && volumeID > 0 {
+				// A pod created with a network volume needs the volume's key at
+				// every start. It travels in the body of a POST, never in a URL.
+				key, err := volumeKeyForRequest(ctx, volumeID, volumePassphraseFile)
+				if err != nil {
+					return err
+				}
+				body := map[string]any{"pod_uuid": podUUID, "volume_id": volumeID, "volume_key": key}
+				if err := postJSON(ctx, base, body, true, &response); err != nil {
+					return err
+				}
+			} else if err := getJSONQuery(ctx, base, query, true, &response); err != nil {
 				return err
 			}
 			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedKeyValueRows(response, "message", "result", "pod_uuid", "logs"))
@@ -308,6 +350,10 @@ func newPodLifecycleCmd(action string) *cobra.Command {
 
 	cmd.Flags().StringVar(&kind, "kind", "gpu", "pod kind: gpu or cpu")
 	cmd.Flags().StringVar(&podUUID, "pod", "", "pod UUID")
+	if action == "start" {
+		cmd.Flags().IntVar(&volumeID, "volume-id", 0, "the pod's network volume: needed to start a pod that was created with one (asks for the passphrase)")
+		cmd.Flags().StringVar(&volumePassphraseFile, "volume-passphrase-file", "", "file holding the volume passphrase (instead of the prompt or "+volumePassphraseEnv+")")
+	}
 	return cmd
 }
 

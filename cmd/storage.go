@@ -13,8 +13,8 @@ import (
 func newStorageCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "storage",
-		Short:   "List storage regions, storage servers and your volumes",
-		Example: "  quickpod storage servers\n  quickpod storage volumes list\n  quickpod storage regions",
+		Short:   "Storage regions and your encrypted network volumes",
+		Example: "  quickpod storage servers\n  quickpod storage volumes list\n  quickpod storage regions\n  quickpod storage volumes create --name datasets --size-gb 100",
 	}
 
 	cmd.AddCommand(newStorageServersCmd())
@@ -121,9 +121,9 @@ func newStorageVolumesListCmd() *cobra.Command {
 				return err
 			}
 			if wide {
-				return renderTableOrJSON(items, []string{"ID", "NAME", "SIZE_GB", "STATUS", "SERVER", "MOUNT", "DOCKER_VOLUME", "RATE/H", "NFS_OPTIONS", "ALLOWED_HOSTS"}, genericRows(items, "id", "volume_name", "allocated_size_gb", "status", "storage_server_id", "mount_server", "docker_volume", "hourly_rate", "nfs_options", "allowed_hosts"))
+				return renderTableOrJSON(items, []string{"ID", "NAME", "SIZE_GB", "STATUS", "REGION", "ATTACHED", "POD", "RATE/H", "COST", "CREATED"}, genericRows(items, "id", "name", "size_gb", "status", "region", "attached", "attached_pod_uuid", "hourly_rate", "volume_cost", "created_at"))
 			}
-			return renderTableOrJSON(items, []string{"ID", "NAME", "SIZE_GB", "STATUS", "SERVER", "MOUNT", "DOCKER_VOLUME", "RATE/H"}, genericRows(items, "id", "volume_name", "allocated_size_gb", "status", "storage_server_id", "mount_server", "docker_volume", "hourly_rate"))
+			return renderTableOrJSON(items, []string{"ID", "NAME", "SIZE_GB", "STATUS", "REGION", "ATTACHED", "RATE/H"}, genericRows(items, "id", "name", "size_gb", "status", "region", "attached", "hourly_rate"))
 		},
 	}
 	cmd.Flags().BoolVar(&wide, "wide", false, "show additional volume columns")
@@ -148,28 +148,11 @@ func newStorageVolumesGetCmd() *cobra.Command {
 			if err := getJSON(ctx, fmt.Sprintf("/update/user_volumes/%d", volumeID), true, &response); err != nil {
 				return err
 			}
-			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedDisplayKeyValueRows(response, "id", "volume_name", "allocated_size_gb", "status", "storage_server_id", "mount_server", "docker_volume", "hourly_rate", "nfs_options", "allowed_hosts"))
+			shown := withoutKeyMaterial(response)
+			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedDisplayKeyValueRows(shown, "id", "name", "size_gb", "status", "region", "region_label", "attached", "attached_pod_uuid", "hourly_rate", "volume_cost"))
 		},
 	}
 	cmd.Flags().IntVar(&volumeID, "id", 0, "volume ID")
-	return cmd
-}
-
-func newStorageVolumesCreateCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "create",
-		Short: "Not available in the CLI: create volumes in the console",
-		Long: "Network volumes are encrypted with a passphrase that never leaves your browser: the\n" +
-			"console derives the key and sends only its wrapped form. The CLI cannot do that yet,\n" +
-			"so volumes are created in the console (Storage). `quickpod storage regions` shows where\n" +
-			"a volume can be created; `quickpod storage volumes list` shows your volumes.",
-		// The old --server-id / --allowed-host / --nfs-options flags are still
-		// accepted so that an old script gets this explanation, not a flag error.
-		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("volumes are created in the console (https://console.quickpod.io, Storage): they are encrypted with a passphrase the CLI cannot handle yet. See `quickpod storage regions` for the available regions")
-		},
-	}
 	return cmd
 }
 
@@ -229,9 +212,27 @@ func newStorageVolumesDeleteCmd() *cobra.Command {
 			if err := deleteJSON(ctx, fmt.Sprintf("/update/user_volumes/%d", volumeID), url.Values{}, true, &response); err != nil {
 				return err
 			}
-			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedKeyValueRows(response, "id", "status", "volume_name"))
+			shown := withoutKeyMaterial(response)
+			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedDisplayKeyValueRows(shown, "id", "name", "status"))
 		},
 	}
 	cmd.Flags().IntVar(&volumeID, "id", 0, "volume ID")
 	return cmd
+}
+
+// withoutKeyMaterial drops the wrapped key fields from a volume for table
+// output: they are of no use on a screen. JSON output keeps them.
+func withoutKeyMaterial(volume map[string]any) map[string]any {
+	if runtimeConfig.Output == "json" {
+		return volume
+	}
+	shown := make(map[string]any, len(volume))
+	for key, value := range volume {
+		switch key {
+		case "wrapped_key", "key_salt", "key_nonce", "kdf", "kdf_iterations":
+		default:
+			shown[key] = value
+		}
+	}
+	return shown
 }

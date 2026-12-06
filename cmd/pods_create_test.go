@@ -37,11 +37,11 @@ func TestBuildPodCreateRequestFromImage(t *testing.T) {
 
 // A request as the CLI always sent it: same fields, nothing new.
 func TestBuildPodCreateRequestFromTemplateIsUnchanged(t *testing.T) {
-	body, err := buildPodCreateRequest(podCreateOptions{TemplateUUID: "t-1", OfferID: 5, DiskSize: "50", DockerOptions: "-p 22:22", AltName: "n", CouponCode: "c", VolumeID: 7})
+	body, err := buildPodCreateRequest(podCreateOptions{TemplateUUID: "t-1", OfferID: 5, DiskSize: "50", DockerOptions: "-p 22:22", AltName: "n", CouponCode: "c"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := map[string]any{"template_uuid": "t-1", "offers_id": 5, "disk_size": "50", "docker_options": "-p 22:22", "altname": "n", "coupon_code": "c", "volume_id": 7}
+	want := map[string]any{"template_uuid": "t-1", "offers_id": 5, "disk_size": "50", "docker_options": "-p 22:22", "altname": "n", "coupon_code": "c"}
 	if !reflect.DeepEqual(body, want) {
 		t.Errorf("body: %v", body)
 	}
@@ -200,15 +200,5 @@ func TestMachinesModeCommandsCallTheirRoutes(t *testing.T) {
 		if got != want[i] {
 			t.Errorf("call %d: %+v, want %+v", i, got, want[i])
 		}
-	}
-}
-
-func TestStorageVolumesCreateExplainsItself(t *testing.T) {
-	cmd := newStorageVolumesCreateCmd()
-	cmd.SetArgs([]string{"--server-id", "4", "--name", "datasets", "--size-gb", "250"})
-	cmd.SilenceUsage, cmd.SilenceErrors = true, true
-	err := cmd.Execute()
-	if err == nil || !strings.Contains(err.Error(), "console") {
-		t.Errorf("old-style create: %v", err)
 	}
 }

@@ -20,7 +20,7 @@ Base API:
 - List, create, inspect, update, delete, and tail logs for serverless endpoints
 - List and manage templates, including community toggles
 - List machines, inspect contracts, update host listing settings, and use `get` and `--wide` views
-- List storage regions and servers, and list, inspect and delete your volumes with `--wide` views
+- List storage regions and servers; create, list, inspect and delete encrypted network volumes
 - View account metrics, transactions, affiliations, audit history, and host earnings
 - Manage 2FA with email or TOTP flows
 
@@ -273,6 +273,24 @@ Create a pod straight from an image, with no template:
 - `--port`, `--env` and `--env-file` also work together with `--template`.
 - Works for `--kind gpu` and `--kind cpu`, pods and `--job`.
 
+Pod access (ports are private by default) and the pod's SSH key:
+
+```bash
+./quickpod pods access show --pod POD_UUID
+./quickpod pods access allow --pod POD_UUID                     # the address this request comes from
+./quickpod pods access allow --pod POD_UUID --address 203.0.113.7 --hours 8 --note office
+./quickpod pods access revoke --pod POD_UUID --address all
+./quickpod pods access public --pod POD_UUID --port 46557       # the pod's public port number; --off makes it private again
+./quickpod pods access link --pod POD_UUID --port 8080          # the port inside the pod; the link is valid for a minute
+
+./quickpod pods ssh-key --kind gpu --pod POD_UUID --out ~/.ssh/pod.pem
+ssh -i ~/.ssh/pod.pem -p PORT USER@HOST                         # the exact line is in `pods access show`
+```
+
+- `access allow` lets one public address reach the pod's direct ports (SSH, SFTP, raw TCP); 24 hours unless `--hours` says otherwise.
+- `access show` lists each port with its public number and the container port behind it, the allowed addresses and the SSH command.
+- `ssh-key` writes the pod's own private key to a file with mode 0600 (existing files are kept unless `--force`). `pods get` no longer prints the key in its table.
+
 Start or stop a pod:
 
 ```bash
@@ -379,13 +397,24 @@ Inspect referral activity and account history:
 ./quickpod account audit-log
 ```
 
-Storage regions:
+Encrypted network volumes:
 
 ```bash
 ./quickpod storage regions
+./quickpod storage volumes create --name datasets --size-gb 100 [--region us|eu]
+./quickpod storage volumes list
+./quickpod storage volumes delete --id 42
+
+# attach when creating a pod, and at every later start of that pod
+./quickpod pods create --kind gpu --image owner/image:tag --offer 12345 --disk 50 --volume-id 42 [--volume-mount-path /workspace/volume]
+./quickpod pods start --kind gpu --pod POD_UUID --volume-id 42
 ```
 
-Network volumes are encrypted with a passphrase that never leaves your browser, so they are created in the console. `storage volumes create` explains this and exits; listing and inspecting volumes works from the CLI.
+- A volume's key is made on your computer. QuickPod stores only the key wrapped with your passphrase and **cannot recover it**: if you lose the passphrase, the data is lost.
+- The passphrase is read from `--passphrase-file` (`--volume-passphrase-file` on the pod commands), from the `QUICKPOD_VOLUME_PASSPHRASE` environment variable, or asked for with a hidden prompt. It is never a command-line argument. It is used exactly as given (not trimmed) and must have at least 12 characters for a new volume.
+- The scheme is the console's (PBKDF2-HMAC-SHA256, 600,000 iterations, AES-256-GCM), so a volume created in the CLI can be attached from the console with the same passphrase, and the other way round.
+- Attaching needs an API key with both `storage:read` and `pods:write`.
+- A pod created with a volume needs `--volume-id` at every start; without it the start is refused.
 
 2FA flows:
 
@@ -419,10 +448,10 @@ export QUICKPOD_OUTPUT=json
 - `auth`: API-key login, me, logout, token or API-key handling (sign-up is in the console)
 - `search`: rentable and occupied GPU or CPU offers
 - `catalog`: public types, pricing, distribution, locations, host stores
-- `pods`: list, history, create (from a template or straight from an image, with ports and env), reset, lifecycle, rename
+- `pods`: list, history, create (from a template or straight from an image, with ports, env and a network volume), reset, lifecycle, rename, port access (`access`), SSH key (`ssh-key`)
 - `templates`: list, save, delete, community flag
 - `machines`: list, contracts, listing updates, rent mode, pause and auto-pause settings
-- `storage`: regions, servers and your volumes (volumes are created in the console)
+- `storage`: regions, servers and encrypted network volumes (create, list, get, delete)
 - `account`: metrics, history, API key reset (e-mail verification is in the console; account lookups by e-mail were removed, `quickpod account email-check` only prints how to sign in or sign up; contact requests go through the website form at https://quickpod.io/contact, `quickpod account contact` prints the link)
 - `security`: 2FA status and setup
 - `store`: host store listing and upsert
