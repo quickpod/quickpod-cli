@@ -167,66 +167,53 @@ func newPodsHistoryCmd() *cobra.Command {
 func newPodsCreateCmd() *cobra.Command {
 	var kind string
 	var job bool
-	var templateUUID string
-	var offerID int
-	var diskSize string
-	var dockerOptions string
-	var altName string
-	var couponCode string
-	var volumeID int
+	var options podCreateOptions
 
 	cmd := &cobra.Command{
-		Use:     "create",
-		Short:   "Create a GPU or CPU pod or job",
-		Example: "  quickpod pods create --kind gpu --template TEMPLATE_UUID --offer 12345 --disk 50 --name trainer\n  quickpod pods create --kind cpu --job --template TEMPLATE_UUID --offer 987 --disk 20",
+		Use:   "create",
+		Short: "Create a GPU or CPU pod or job, from a template or straight from an image",
+		Long: "Create a GPU or CPU pod or job.\n\n" +
+			"Give --template to start from a template, or --image to run a public container image\n" +
+			"with its own entrypoint (no template needed). --port and --env work with either.\n" +
+			"Environment values are sent as they are: spaces, quotes, $ and backslashes are fine;\n" +
+			"a value cannot contain a line break.",
+		Example: "  quickpod pods create --kind gpu --template TEMPLATE_UUID --offer 12345 --disk 50 --name trainer\n" +
+			"  quickpod pods create --kind gpu --image ghcr.io/owner/image:tag --offer 12345 --disk 100 --port 8675/http -e HF_TOKEN=hf_xxx -e MODE=fast\n" +
+			"  quickpod pods create --kind cpu --job --image owner/worker:latest --offer 987 --disk 20 --env-file ./worker.env",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireAuth(); err != nil {
 				return err
 			}
-			if templateUUID == "" || diskSize == "" {
-				return fmt.Errorf("--template and --disk are required")
+			endpoint, err := podCreateEndpoint(kind, job)
+			if err != nil {
+				return err
+			}
+			requestBody, err := buildPodCreateRequest(options)
+			if err != nil {
+				return err
 			}
 			ctx := context.Background()
-			endpoint := "/update/createpod"
-			if job {
-				endpoint = "/update/createjob"
-			}
-			if kind == "cpu" {
-				endpoint = "/update/createpod_cpu"
-				if job {
-					endpoint = "/update/createjob_cpu"
-				}
-			}
-
-			requestBody := map[string]any{
-				"template_uuid":  templateUUID,
-				"offers_id":      offerID,
-				"disk_size":      diskSize,
-				"docker_options": dockerOptions,
-				"altname":        altName,
-				"coupon_code":    couponCode,
-			}
-			if volumeID > 0 {
-				requestBody["volume_id"] = volumeID
-			}
-
 			var response map[string]any
 			if err := postJSON(ctx, endpoint, requestBody, true, &response); err != nil {
 				return err
 			}
-			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedKeyValueRows(response, "status", "message", "pod_uuid", "public_ipaddress", "public_ipaddr", "open_port_start", "open_port_end"))
+			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedKeyValueRows(response, "status", "message", "pod_uuid", "template_uuid", "public_ipaddress", "public_ipaddr", "open_port_start", "open_port_end"))
 		},
 	}
 
 	cmd.Flags().StringVar(&kind, "kind", "gpu", "pod kind: gpu or cpu")
 	cmd.Flags().BoolVar(&job, "job", false, "create a job pod instead of an interactive pod")
-	cmd.Flags().StringVar(&templateUUID, "template", "", "template UUID")
-	cmd.Flags().IntVar(&offerID, "offer", 0, "offer ID")
-	cmd.Flags().StringVar(&diskSize, "disk", "", "disk size in GB")
-	cmd.Flags().StringVar(&dockerOptions, "docker-options", "", "extra docker options")
-	cmd.Flags().StringVar(&altName, "name", "", "friendly pod name")
-	cmd.Flags().StringVar(&couponCode, "coupon", "", "coupon code")
-	cmd.Flags().IntVar(&volumeID, "volume-id", 0, "optional attached user volume ID")
+	cmd.Flags().StringVar(&options.TemplateUUID, "template", "", "template UUID (or use --image)")
+	cmd.Flags().StringVar(&options.Image, "image", "", "public container image to run without a template, e.g. ghcr.io/owner/image:tag")
+	cmd.Flags().StringArrayVarP(&options.Ports, "port", "p", nil, "container port to publish, repeatable: 8080, 8080/http, 8080/udp or 8080:8080")
+	cmd.Flags().StringArrayVarP(&options.Env, "env", "e", nil, "environment variable NAME=value, repeatable")
+	cmd.Flags().StringArrayVar(&options.EnvFiles, "env-file", nil, "file of NAME=value lines, repeatable (# starts a comment)")
+	cmd.Flags().IntVar(&options.OfferID, "offer", 0, "offer ID")
+	cmd.Flags().StringVar(&options.DiskSize, "disk", "", "disk size in GB")
+	cmd.Flags().StringVar(&options.DockerOptions, "docker-options", "", "extra docker options (-p a:b, -e NAME=value, -h, --shm-size)")
+	cmd.Flags().StringVar(&options.AltName, "name", "", "friendly pod name")
+	cmd.Flags().StringVar(&options.CouponCode, "coupon", "", "coupon code")
+	cmd.Flags().IntVar(&options.VolumeID, "volume-id", 0, "optional attached user volume ID")
 	return cmd
 }
 

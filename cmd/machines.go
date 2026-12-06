@@ -15,7 +15,7 @@ func newMachinesCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "machines",
 		Short:   "Inspect and manage your machines and contracts",
-		Example: "  quickpod machines list --kind gpu --wide\n  quickpod machines get --kind gpu --id 14717\n  quickpod machines contracts\n  quickpod machines update-gpu --machine-id 14717 --listed true --gpu-price 101=0.79",
+		Example: "  quickpod machines list --kind gpu --wide\n  quickpod machines get --kind gpu --id 14717\n  quickpod machines contracts\n  quickpod machines update-gpu --machine-id 14717 --listed true --gpu-price 101=0.79\n  quickpod machines rent-mode --machine-id 15501\n  quickpod machines pause --machine-id 15501 --mode until_time --minutes 90",
 	}
 
 	cmd.AddCommand(newMachinesListCmd())
@@ -24,6 +24,9 @@ func newMachinesCmd() *cobra.Command {
 	cmd.AddCommand(newMachinesUpdateGPUCmd())
 	cmd.AddCommand(newMachinesUpdateCPUCmd())
 	cmd.AddCommand(newMachinesPrivilegedCmd())
+	cmd.AddCommand(newMachinesRentModeCmd())
+	cmd.AddCommand(newMachinesPauseCmd())
+	cmd.AddCommand(newMachinesPauseSettingsCmd())
 
 	return cmd
 }
@@ -267,8 +270,9 @@ func newMachinesPrivilegedCmd() *cobra.Command {
 	var allow string
 	cmd := &cobra.Command{
 		Use:     "privileged",
-		Short:   "Allow or block privileged pod access on a machine",
-		Example: "  quickpod machines privileged --machine-id 14717 --allow true",
+		Short:   "Switch off privileged pod access on a machine (it can no longer be switched on)",
+		Long:    "Privileged pod access is switched off on every machine (2026-12-01) and the platform\nrefuses to switch it on. This command remains for --allow false.",
+		Example: "  quickpod machines privileged --machine-id 14717 --allow false",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireAuth(); err != nil {
 				return err
