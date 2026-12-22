@@ -86,7 +86,7 @@ Each release includes SHA256 checksum files alongside the archives.
 Download and install the latest Linux amd64 release example:
 
 ```bash
-VERSION=v0.5.3
+VERSION=v0.5.4
 curl -L -o quickpod-cli.tar.gz "https://github.com/quickpod/quickpod-cli/releases/download/${VERSION}/quickpod-cli_${VERSION#v}_linux_amd64.tar.gz"
 tar -xzf quickpod-cli.tar.gz
 chmod +x quickpod-cli
