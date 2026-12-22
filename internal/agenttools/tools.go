@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -99,7 +100,7 @@ func Tools(opts Options) []mcp.Tool {
 		},
 		{
 			Name: "quickpod_search_offers", Title: "Search offers", ReadOnly: true,
-			Description: "Machines that can be rented now, cheapest first. Each offer has an id for quickpod_create_pod and a price per hour in US dollars.",
+			Description: "Machines that can be rented now, cheapest first. Each offer has an id for quickpod_create_pod, a price per hour in US dollars and the price of its disk per GB and hour, which a pod pays on top.",
 			InputSchema: schema(map[string]any{
 				"kind":            kind,
 				"gpu_type":        map[string]any{"type": "string", "description": "Part of a GPU or CPU model name, e.g. \"4090\" or \"EPYC\""},
@@ -155,7 +156,7 @@ func Tools(opts Options) []mcp.Tool {
 		},
 		{
 			Name: "quickpod_list_pods", Title: "List pods", ReadOnly: true,
-			Description: "The pods this key can see, with their state, price, address and ports.",
+			Description: "The pods this key can see, with their state, price, address and published ports (container_port inside, public_port on public_address).",
 			InputSchema: schema(map[string]any{"kind": kind}, "kind"),
 			Handler:     t.guard(t.listPods),
 		},
@@ -370,7 +371,8 @@ func (t *toolset) searchOffers(ctx context.Context, args map[string]any) (any, e
 	for _, offer := range matched {
 		out = append(out, offerSummary(offer))
 	}
-	result := map[string]any{"matching": total, "shown": len(out), "offers": out}
+	result := map[string]any{"matching": total, "shown": len(out), "offers": out,
+		"price_note": "A pod costs hourly_usd plus disk_gb times disk_usd_per_gb_hour, per hour. quickpod_list_pods shows that sum as the pod's hourly_usd."}
 	if total == 0 {
 		result["hint"] = fmt.Sprintf("Nothing matches of %d %s offers free now. Loosen one filter at a time: max_hourly first, then gpu_type.", len(offers), kindOf(args))
 	}
@@ -394,22 +396,25 @@ func (t *toolset) offers(ctx context.Context, kind string) ([]map[string]any, er
 func offerSummary(offer map[string]any) map[string]any {
 	machine := app.MapValue(offer, "_machines")
 	return map[string]any{
-		"offer_id":        int64(app.FloatValue(offer["id"])),
-		"kind":            strings.ToLower(app.StringValue(offer["offer_type"])),
-		"model":           clean(app.StringValue(offer["gpu_type"]), 80),
-		"units":           int(app.FloatValue(offer["num_gpus"])),
-		"hourly_usd":      app.FloatValue(offer["hourly_cost"]),
-		"gpu_vram_gb":     round1(app.FloatValue(offer["gpu_vram"]) / 1024),
-		"vcpus":           int(app.FloatValue(offer["cpus"])),
-		"memory_gb":       app.FloatValue(offer["memory"]),
-		"max_disk_gb":     app.FloatValue(offer["max_disk_size"]),
-		"ports":           int(app.FloatValue(offer["ports_count"])),
-		"country":         clean(app.StringValue(machine["geolocation"]), 8),
-		"reliability_pct": round1(app.FloatValue(machine["reliability"])),
-		"verified":        app.BoolValue(machine["verification"]),
-		"download_mbps":   round1(app.FloatValue(machine["inet_down"])),
-		"upload_mbps":     round1(app.FloatValue(machine["inet_up"])),
-		"interruptible":   app.BoolValue(offer["onjob"]),
+		"offer_id":   int64(app.FloatValue(offer["id"])),
+		"kind":       strings.ToLower(app.StringValue(offer["offer_type"])),
+		"model":      clean(app.StringValue(offer["gpu_type"]), 80),
+		"units":      int(app.FloatValue(offer["num_gpus"])),
+		"hourly_usd": app.FloatValue(offer["hourly_cost"]),
+		// The machine lists its disk price per TB and hour; a pod pays it
+		// for its disk_gb on top of hourly_usd.
+		"disk_usd_per_gb_hour": app.FloatValue(machine["listed_storage_cost"]) / 1024,
+		"gpu_vram_gb":          round1(app.FloatValue(offer["gpu_vram"]) / 1024),
+		"vcpus":                int(app.FloatValue(offer["cpus"])),
+		"memory_gb":            app.FloatValue(offer["memory"]),
+		"max_disk_gb":          app.FloatValue(offer["max_disk_size"]),
+		"ports":                int(app.FloatValue(offer["ports_count"])),
+		"country":              clean(app.StringValue(machine["geolocation"]), 8),
+		"reliability_pct":      round1(app.FloatValue(machine["reliability"])),
+		"verified":             app.BoolValue(machine["verification"]),
+		"download_mbps":        round1(app.FloatValue(machine["inet_down"])),
+		"upload_mbps":          round1(app.FloatValue(machine["inet_up"])),
+		"interruptible":        app.BoolValue(offer["onjob"]),
 	}
 }
 
@@ -425,6 +430,9 @@ func (t *toolset) listTemplates(ctx context.Context, args map[string]any) (any, 
 	query := strings.ToLower(strings.TrimSpace(app.StringValue(args["query"])))
 	out := make([]map[string]any, 0, len(templates))
 	for _, template := range templates {
+		if isVMTemplate(template) {
+			continue // a virtual machine needs the account owner
+		}
 		name := app.StringValue(template["template_name"])
 		tags := app.StringValue(template["env_tag"])
 		if query != "" && !strings.Contains(strings.ToLower(name+" "+tags+" "+app.StringValue(template["image_path"])), query) {
@@ -464,6 +472,9 @@ func (t *toolset) getTemplate(ctx context.Context, args map[string]any) (any, er
 	for _, template := range templates {
 		if app.StringValue(template["template_uuid"]) != want {
 			continue
+		}
+		if isVMTemplate(template) {
+			return nil, mcp.Errorf("That template starts a virtual machine, which only the account owner can launch, in the console. Choose a container template from quickpod_list_templates.")
 		}
 		options := app.StringValue(template["docker_options"]) + " " + app.StringValue(template["docker_run_options"])
 		ports := []string{}
@@ -508,6 +519,24 @@ func (t *toolset) getTemplate(ctx context.Context, args map[string]any) (any, er
 		}, nil
 	}
 	return nil, mcp.Errorf("No public %s template has that template_uuid. List them with quickpod_list_templates.", kindOf(args))
+}
+
+// isVMTemplate: the template boots a disk image as a virtual machine. An agent
+// key cannot launch one, so these templates are not offered to it.
+func isVMTemplate(template map[string]any) bool {
+	if strings.EqualFold(strings.TrimSpace(app.StringValue(template["launch_mode"])), "vm") {
+		return true
+	}
+	image := strings.ToLower(strings.TrimSpace(app.StringValue(template["image_path"])))
+	if cut := strings.IndexAny(image, "?#"); cut >= 0 {
+		image = image[:cut]
+	}
+	for _, ending := range []string{".img", ".qcow2", ".iso", ".raw", ".vmdk"} {
+		if strings.HasSuffix(image, ending) {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *toolset) podAccess(ctx context.Context, args map[string]any) (any, error) {
@@ -706,11 +735,27 @@ func (t *toolset) listPods(ctx context.Context, args map[string]any) (any, error
 	for _, pod := range pods {
 		// A chosen set of fields: never the pod's SSH key, its environment or
 		// its start command.
-		out = append(out, map[string]any{
+		state := clean(app.StringValue(pod["State"]), 30)
+		wanted := clean(app.StringValue(pod["intended_state"]), 30)
+		lastError := clean(app.StringValue(pod["error"]), 300)
+		// No container yet: the machine is pulling the image. An error it
+		// reports now may come from its own start-up retries and clears once
+		// the container runs, so it is shown with that warning. It is not
+		// hidden: a wrong image name fails in this phase too, and stays.
+		errorNote := ""
+		if (state == "" || strings.EqualFold(state, "created")) && strings.EqualFold(wanted, "running") {
+			if state == "" {
+				state = "starting"
+			}
+			if lastError != "" {
+				errorNote = "The pod is still starting. This error may come from the machine's own start-up retries: do not destroy the pod for it. It counts only if the pod is still not running after about 10 minutes."
+			}
+		}
+		entry := map[string]any{
 			"pod_uuid":             app.StringValue(pod["Names"]),
 			"kind":                 kind,
-			"state":                clean(app.StringValue(pod["State"]), 30),
-			"wanted_state":         clean(app.StringValue(pod["intended_state"]), 30),
+			"state":                state,
+			"wanted_state":         wanted,
 			"job":                  app.BoolValue(pod["isjob"]),
 			"hourly_usd":           app.FloatValue(pod["hourly_cost"]),
 			"cost_so_far_usd":      app.FloatValue(pod["pod_cost"]),
@@ -719,11 +764,36 @@ func (t *toolset) listPods(ctx context.Context, args map[string]any) (any, error
 			"untrusted_name":       clean(app.StringValue(pod["altname"]), 60),
 			"untrusted_image":      clean(app.StringValue(pod["Image"]), 200),
 			"untrusted_status":     clean(app.StringValue(pod["Status"]), 120),
-			"untrusted_port_map":   clean(app.StringValue(pod["port_mappings"]), 600),
-			"untrusted_last_error": clean(app.StringValue(pod["error"]), 300),
-		})
+			"ports":                podPortList(app.StringValue(pod["port_mappings"])),
+			"untrusted_last_error": lastError,
+		}
+		if errorNote != "" {
+			entry["last_error_note"] = errorNote
+		}
+		out = append(out, entry)
 	}
 	return map[string]any{"pods": out, "note": untrustedNote}, nil
+}
+
+// The platform keeps a pod's published ports as a line of links for the
+// console: "3000 -> <a ... href="http://198.51.100.7:42876">198.51.100.7:42876</a> |...".
+var podPortLink = regexp.MustCompile(`(\d{1,5})\s*->\s*(?:<a\b[^>]*>)?\s*[^\s<>|]*:(\d{1,5})\b`)
+
+// podPortList turns that line into numbers only: no markup, and no link
+// scheme, which the platform cannot know (it writes http for every port).
+func podPortList(mappings string) []map[string]any {
+	ports := []map[string]any{}
+	seen := map[string]bool{}
+	for _, m := range podPortLink.FindAllStringSubmatch(mappings, 64) {
+		containerPort, _ := strconv.Atoi(m[1])
+		publicPort, _ := strconv.Atoi(m[2])
+		if containerPort < 1 || containerPort > 65535 || publicPort < 1 || publicPort > 65535 || seen[m[1]+">"+m[2]] {
+			continue
+		}
+		seen[m[1]+">"+m[2]] = true
+		ports = append(ports, map[string]any{"container_port": containerPort, "public_port": publicPort})
+	}
+	return ports
 }
 
 // logWait is how long quickpod_pod_logs waits for the machine to deliver the
