@@ -86,12 +86,15 @@ Each release includes SHA256 checksum files alongside the archives.
 Download and install the latest Linux amd64 release example:
 
 ```bash
-VERSION=v0.1.0
+VERSION=v0.5.0
 curl -L -o quickpod-cli.tar.gz "https://github.com/quickpod/quickpod-cli/releases/download/${VERSION}/quickpod-cli_${VERSION#v}_linux_amd64.tar.gz"
 tar -xzf quickpod-cli.tar.gz
 chmod +x quickpod-cli
 sudo mv quickpod-cli /usr/local/bin/quickpod-cli
+sudo ln -sf quickpod-cli /usr/local/bin/quickpod
 ```
+
+The program file is `quickpod-cli`; the examples here and the program's help use the short name `quickpod`. The installer creates that name as a link next to it (it never replaces a different `quickpod` that is already there). On Windows, use `quickpod-cli.exe` where the examples say `quickpod`, or rename the file.
 
 Version scheme:
 - Tagged or release builds should use semantic versions such as `v0.1.0`, `v0.1.1`, `v0.2.0`.
