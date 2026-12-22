@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const BaseVersion = "v0.5.4"
+const BaseVersion = "v0.5.5"
 
 var (
 	Version   = ""
