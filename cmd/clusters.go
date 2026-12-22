@@ -29,6 +29,9 @@ func newClustersCmd() *cobra.Command {
 	cmd.AddCommand(newClustersDeleteCmd())
 	cmd.AddCommand(newClusterServicesCmd())
 	cmd.AddCommand(newClusterReplicasCmd())
+	cmd.AddCommand(newClustersEstimateCmd())
+	cmd.AddCommand(newClustersEventsCmd())
+	cmd.AddCommand(newClusterJobsCmd())
 
 	return cmd
 }
@@ -344,6 +347,7 @@ func newClusterServicesCmd() *cobra.Command {
 	cmd.AddCommand(newClusterServicesCreateCmd())
 	cmd.AddCommand(newClusterServicesUpdateCmd())
 	cmd.AddCommand(newClusterServicesDeleteCmd())
+	cmd.AddCommand(newClusterServicesAccessCmd())
 	return cmd
 }
 
@@ -564,6 +568,10 @@ func newClusterReplicasCmd() *cobra.Command {
 		Short: "Manage individual cluster replicas",
 	}
 	cmd.AddCommand(newClusterReplicasDeleteCmd())
+	cmd.AddCommand(newClusterReplicaActionCmd("restart", "Restart a replica's container on the same machine; its disk is kept"))
+	cmd.AddCommand(newClusterReplicaActionCmd("recreate", "Destroy a replica's pod and create it again on the same machine; its disk is lost"))
+	cmd.AddCommand(newClusterReplicaActionCmd("reallocate", "Move a replica to another machine that fits the cluster's placement policy"))
+	cmd.AddCommand(newClusterReplicasKeepCmd())
 	return cmd
 }
 

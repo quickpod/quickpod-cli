@@ -28,24 +28,36 @@ func renderTableOrJSON(data any, headers []string, rows [][]string) error {
 	return nil
 }
 
+// credentialPath sends the cluster routes to their API-key form when the stored
+// credential is an API key: /update/auth/pod_clusters answers console sessions
+// only, /update/api/pod_clusters is the same set of routes for keys (scopes
+// pods:read / pods:write).
+func credentialPath(path string) string {
+	const session, key = "/update/auth/pod_clusters", "/update/api/pod_clusters"
+	if apiClient != nil && app.IsAPIKeyCredential(apiClient.Token) && (path == session || strings.HasPrefix(path, session+"/")) {
+		return key + strings.TrimPrefix(path, session)
+	}
+	return path
+}
+
 func getJSON(ctx context.Context, path string, auth bool, out any) error {
-	return apiClient.Get(ctx, path, nil, auth, out)
+	return apiClient.Get(ctx, credentialPath(path), nil, auth, out)
 }
 
 func getJSONQuery(ctx context.Context, path string, query url.Values, auth bool, out any) error {
-	return apiClient.Get(ctx, path, query, auth, out)
+	return apiClient.Get(ctx, credentialPath(path), query, auth, out)
 }
 
 func postJSON(ctx context.Context, path string, body any, auth bool, out any) error {
-	return apiClient.Post(ctx, path, body, auth, out)
+	return apiClient.Post(ctx, credentialPath(path), body, auth, out)
 }
 
 func putJSON(ctx context.Context, path string, body any, auth bool, out any) error {
-	return apiClient.Put(ctx, path, body, auth, out)
+	return apiClient.Put(ctx, credentialPath(path), body, auth, out)
 }
 
 func deleteJSON(ctx context.Context, path string, query url.Values, auth bool, out any) error {
-	return apiClient.Delete(ctx, path, query, auth, out)
+	return apiClient.Delete(ctx, credentialPath(path), query, auth, out)
 }
 
 func parseBoolArg(name, value string) (bool, error) {

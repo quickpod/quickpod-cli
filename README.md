@@ -86,7 +86,7 @@ Each release includes SHA256 checksum files alongside the archives.
 Download and install the latest Linux amd64 release example:
 
 ```bash
-VERSION=v0.5.3
+VERSION=v0.5.4
 curl -L -o quickpod-cli.tar.gz "https://github.com/quickpod/quickpod-cli/releases/download/${VERSION}/quickpod-cli_${VERSION#v}_linux_amd64.tar.gz"
 tar -xzf quickpod-cli.tar.gz
 chmod +x quickpod-cli
@@ -358,6 +358,37 @@ Work with pod clusters:
 ./quickpod clusters scale --id 12 --replicas 4 --offer-id 101 --offer-id 102
 ./quickpod clusters services list --cluster-id 12
 ```
+
+Size a cluster before creating it, and look after its replicas:
+
+```bash
+./quickpod clusters estimate --type GPU --replicas 3 --gpu-type "RTX 4090" --gpu-type "RTX 3090" --max-price 0.5
+./quickpod clusters events --id 12
+./quickpod clusters replicas restart --cluster-id 12 --replica-id 44     # same machine, disk kept
+./quickpod clusters replicas recreate --cluster-id 12 --replica-id 44    # same machine, new pod, disk lost
+./quickpod clusters replicas reallocate --cluster-id 12 --replica-id 44  # another machine
+./quickpod clusters replicas keep --cluster-id 12 --replica-id 44        # removed last on a scale-down
+```
+
+Protect a service address with an access token and choose how requests are spread:
+
+```bash
+./quickpod clusters services access --cluster-id 12 --service-id 3 --require-token
+./quickpod clusters services access --cluster-id 12 --service-id 3 --load-balancer least_connections --max-connections 1
+curl -H "QuickPod-Access-Token: qpc_..." https://<service address>/
+```
+
+The token is printed once, when it is created or replaced (`--rotate-token`).
+
+Queue requests (jobs) for a cluster. A job waits for a free replica, goes to that replica alone, and its answer is kept for seven days:
+
+```bash
+./quickpod clusters jobs create --cluster-id 12 --path /v1/completions --payload '{"prompt":"hello"}'
+./quickpod clusters jobs list --cluster-id 12
+./quickpod clusters jobs get --cluster-id 12 --job-id 801 --output-only
+```
+
+With an API key (`qpk_...`, scopes `pods:read` / `pods:write`) the cluster commands use `/update/api/pod_clusters`.
 
 Work with serverless endpoints:
 
