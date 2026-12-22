@@ -8,8 +8,11 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X quickpod-cli/internal/version.Version=${VERSION}" -o /quickpod .
 
-# No shell, no package manager, not root.
-FROM gcr.io/distroless/static-debian12:nonroot
+# No shell, no package manager, no files but the program and the public CA
+# list it needs to check the API's certificate. Not root. (An empty base
+# instead of a distroless one: the build box may pull from Docker Hub only.)
+FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /quickpod /quickpod
 USER 65532:65532
 EXPOSE 8765
