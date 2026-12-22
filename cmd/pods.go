@@ -28,7 +28,7 @@ func newPodsCmd() *cobra.Command {
 	cmd.AddCommand(newPodLifecycleCmd("stop"))
 	cmd.AddCommand(newPodLifecycleCmd("restart"))
 	cmd.AddCommand(newPodLifecycleCmd("destroy"))
-	cmd.AddCommand(newPodLifecycleCmd("logs"))
+	cmd.AddCommand(newPodsLogsCmd())
 	cmd.AddCommand(newPodsRenameCmd())
 	cmd.AddCommand(newPodsLimitCmd())
 	cmd.AddCommand(newPodsWaitCmd())
@@ -342,7 +342,6 @@ func newPodLifecycleCmd(action string) *cobra.Command {
 				"stop":    "stoppod",
 				"restart": "restartpod",
 				"destroy": "destroypod",
-				"logs":    "podlogs",
 			}[action])
 			if kind == "cpu" {
 				base += "_cpu"
