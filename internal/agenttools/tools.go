@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"quickpod-cli/internal/app"
 	"quickpod-cli/internal/mcp"
@@ -725,23 +726,73 @@ func (t *toolset) listPods(ctx context.Context, args map[string]any) (any, error
 	return map[string]any{"pods": out, "note": untrustedNote}, nil
 }
 
+// logWait is how long quickpod_pod_logs waits for the machine to deliver the
+// log, and how often it looks. Variables so tests need not wait.
+var (
+	logWait     = 20 * time.Second
+	logInterval = 2 * time.Second
+)
+
+// podLogs asks the pod's machine for the end of the container's log and waits
+// for it. The API's log route only queues the request: the text arrives in
+// the pod's record a few seconds later, once the machine has run it.
 func (t *toolset) podLogs(ctx context.Context, args map[string]any) (any, error) {
-	route := "podlogs"
+	route, list := "podlogs", "gpu_pods"
 	if kindOf(args) == "cpu" {
-		route += "_cpu"
+		route, list = "podlogs_cpu", "cpu_pods"
 	}
+	podUUID := strings.TrimSpace(app.StringValue(args["pod_uuid"]))
 	query := url.Values{}
-	query.Set("pod_uuid", strings.TrimSpace(app.StringValue(args["pod_uuid"])))
-	var response map[string]any
-	if err := t.opts.Client.Get(ctx, "/update/api/"+route, query, true, &response); err != nil {
+	query.Set("pod_uuid", podUUID)
+	if err := t.opts.Client.Get(ctx, "/update/api/"+route, query, true, nil); err != nil {
 		return nil, apiFailure(err)
 	}
-	text := firstNonEmpty(app.StringValue(response["logs"]), app.StringValue(response["result"]), app.StringValue(response["message"]))
+	text, fresh, found := "", false, false
+	deadline := time.Now().Add(logWait)
+	for {
+		var pods []map[string]any
+		if err := t.opts.Client.Get(ctx, "/update/api/"+list, nil, true, &pods); err != nil {
+			return nil, apiFailure(err)
+		}
+		for _, pod := range pods {
+			if app.StringValue(pod["Names"]) != podUUID {
+				continue
+			}
+			found = true
+			text = app.StringValue(pod["logs"])
+			// The machine marks the queued request as done when it has delivered.
+			fresh = app.BoolValue(pod["command_successful"]) || !strings.EqualFold(app.StringValue(pod["action"]), "logs")
+		}
+		if !found {
+			return nil, mcp.Errorf("No %s pod with that pod_uuid. If it is a %s pod, pass kind accordingly.", kindOf(args), map[string]string{"gpu": "cpu", "cpu": "gpu"}[kindOf(args)])
+		}
+		if fresh || !time.Now().Before(deadline) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, mcp.Errorf("Stopped waiting for the log.")
+		case <-time.After(logInterval):
+		}
+	}
+	lines := []string{}
+	for _, line := range strings.Split(text, "\n") {
+		lines = append(lines, clean(line, len(line)+1)) // no cut here: the end of the log is kept below
+	}
+	text = strings.TrimSpace(strings.Join(lines, "\n"))
 	truncated := false
 	if runes := []rune(text); len(runes) > maxLogCharacters {
 		text, truncated = string(runes[len(runes)-maxLogCharacters:]), true
 	}
-	return map[string]any{"untrusted_log": text, "only_the_end_is_shown": truncated, "note": untrustedNote}, nil
+	out := map[string]any{"untrusted_log": text, "up_to_date": fresh, "only_the_end_is_shown": truncated, "note": untrustedNote}
+	if !fresh {
+		out["hint"] = "The pod's machine has not delivered the log yet; this is the last log it sent, if any. Call again in a few seconds."
+	} else if text == "" || strings.EqualFold(text, "No Logs") {
+		// "No Logs" is what the platform stores for an empty log.
+		out["untrusted_log"] = ""
+		out["hint"] = "The container has not written anything yet."
+	}
+	return out, nil
 }
 
 func (t *toolset) setStopLimit(ctx context.Context, args map[string]any) (any, error) {
