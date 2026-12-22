@@ -127,3 +127,19 @@ func Truncate(value string, length int) string {
 	}
 	return value[:length-3] + "..."
 }
+
+// PodLogText picks the container's log out of a pod record. A machine's
+// answer to a queued command is stored in "output": after a delivered log
+// fetch (delivered = true) that is the end of the container's log. Until
+// then "responselog" holds the last text the machine reported for the pod.
+// The record's "logs" field is the machine's own system log, not the
+// container's, and is not used.
+func PodLogText(pod map[string]any, delivered bool) string {
+	if delivered {
+		return StringValue(pod["output"])
+	}
+	if text := StringValue(pod["responselog"]); text != "" {
+		return text
+	}
+	return StringValue(pod["output"])
+}

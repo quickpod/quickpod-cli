@@ -218,7 +218,7 @@ func (t *toolset) guard(handler func(context.Context, map[string]any) (any, erro
 				return nil, err
 			}
 			if !app.BoolValue(agent["agent"]) {
-				return nil, mcp.Errorf("This server takes agent keys only: keys with a daily budget and a pod maximum. The person must create one in the QuickPod console (Settings > Keys > agent key).")
+				return nil, mcp.Errorf("This server takes agent keys only: keys with a daily budget and a pod maximum. The person must create one in the QuickPod console (AI Agents page).")
 			}
 		}
 		return handler(ctx, args)
@@ -759,9 +759,9 @@ func (t *toolset) podLogs(ctx context.Context, args map[string]any) (any, error)
 				continue
 			}
 			found = true
-			text = app.StringValue(pod["logs"])
 			// The machine marks the queued request as done when it has delivered.
-			fresh = app.BoolValue(pod["command_successful"]) || !strings.EqualFold(app.StringValue(pod["action"]), "logs")
+			fresh = app.BoolValue(pod["command_successful"]) && strings.EqualFold(app.StringValue(pod["action"]), "logs")
+			text = app.PodLogText(pod, fresh)
 		}
 		if !found {
 			return nil, mcp.Errorf("No %s pod with that pod_uuid. If it is a %s pod, pass kind accordingly.", kindOf(args), map[string]string{"gpu": "cpu", "cpu": "gpu"}[kindOf(args)])
@@ -786,10 +786,8 @@ func (t *toolset) podLogs(ctx context.Context, args map[string]any) (any, error)
 	}
 	out := map[string]any{"untrusted_log": text, "up_to_date": fresh, "only_the_end_is_shown": truncated, "note": untrustedNote}
 	if !fresh {
-		out["hint"] = "The pod's machine has not delivered the log yet; this is the last log it sent, if any. Call again in a few seconds."
-	} else if text == "" || strings.EqualFold(text, "No Logs") {
-		// "No Logs" is what the platform stores for an empty log.
-		out["untrusted_log"] = ""
+		out["hint"] = "The pod's machine has not delivered the log yet; this is the last text it reported, if any. Call again in a few seconds."
+	} else if text == "" {
 		out["hint"] = "The container has not written anything yet."
 	}
 	return out, nil
