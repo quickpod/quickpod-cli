@@ -120,7 +120,7 @@ func TestPodsCreateCommandSendsImagePortsEnv(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("command failed: %v", err)
 	}
-	if gotPath != "/update/createjob_cpu" {
+	if gotPath != "/update/api/createjob_cpu" {
 		t.Errorf("path %q", gotPath)
 	}
 	if gotBody["image"] != "owner/worker:latest" || gotBody["offers_id"] != float64(987) || gotBody["disk_size"] != "20" {

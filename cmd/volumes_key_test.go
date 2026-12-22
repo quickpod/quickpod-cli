@@ -144,7 +144,7 @@ func TestPodsCreateAttachesAVolume(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("create failed: %v", err)
 	}
-	if len(*calls) != 1 || (*paths)[0] != "POST /update/createpod" {
+	if len(*calls) != 1 || (*paths)[0] != "POST /update/api/createpod" {
 		t.Fatalf("calls: %v", *paths)
 	}
 	body := (*calls)[0]
@@ -174,7 +174,7 @@ func TestPodsStartWithAVolumePostsTheKey(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("start failed: %v", err)
 	}
-	if len(*calls) != 1 || (*paths)[0] != "POST /update/startpod_cpu" {
+	if len(*calls) != 1 || (*paths)[0] != "POST /update/api/startpod_cpu" {
 		t.Fatalf("calls: %v", *paths)
 	}
 	body := (*calls)[0]
@@ -187,7 +187,7 @@ func TestPodsStartWithAVolumePostsTheKey(t *testing.T) {
 	if err := plain.Execute(); err != nil {
 		t.Fatalf("plain start failed: %v", err)
 	}
-	if (*paths)[1] != "GET /update/startpod" {
+	if (*paths)[1] != "GET /update/api/startpod" {
 		t.Errorf("plain start: %v", (*paths)[1])
 	}
 }
