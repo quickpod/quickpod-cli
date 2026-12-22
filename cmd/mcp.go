@@ -147,6 +147,8 @@ func newMCPServeCmd() *cobra.Command {
 					opts := base
 					opts.Client = app.NewClient(apiBase, credential)
 					opts.RequireAgentKey = true
+					// The API would see this server's address as "the caller's".
+					opts.ExplicitAddressOnly = true
 					return newMCPServer(opts, logger.Printf)
 				},
 				ValidCredential:   validAgentKeyShape,

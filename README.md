@@ -478,14 +478,19 @@ For clients configured by file:
 ```
 
 | Tool | What it does |
-|---|---|
-| `quickpod_budget` | budget left for 24 hours, pods running, pods still allowed |
-| `quickpod_search_offers` | machines that can be rented now, cheapest first |
-| `quickpod_list_templates` | ready-made container templates |
-| `quickpod_create_pod` | rent an offer and start a container (pod or job), always with a stop limit |
-| `quickpod_list_pods`, `quickpod_pod_logs` | state, address, ports and the log of the agent's pods |
-| `quickpod_set_stop_limit` | a new limit, counted from now |
-| `quickpod_stop_pod`, `quickpod_destroy_pod` | stop, or end the rental |
+| --- | --- |
+| `quickpod_guide` | The operating guide: the pod life cycle step by step, choosing offers, templates, states, access, logs, limits and cost, jobs, finishing, refusals |
+| `quickpod_budget` | What the key may still spend, and how many pods it may run |
+| `quickpod_search_offers` | Machines free now, cheapest first; filters for model, price, GPU memory, memory, vCPUs, disk, country, reliability, verified, interruptible |
+| `quickpod_list_templates` | Ready-made templates |
+| `quickpod_get_template` | One template in full: image, ports, names of its environment variables, suggested disk, readme |
+| `quickpod_create_pod` | Rent an offer and start a pod or a job, always with a stop limit |
+| `quickpod_list_pods` | The pods of the key, their state and cost |
+| `quickpod_pod_logs` | The end of a pod's log |
+| `quickpod_pod_access` | A pod's ports, and letting one address reach them for a limited time |
+| `quickpod_set_stop_limit` | Change when a pod stops by itself |
+| `quickpod_stop_pod` | Stop a pod, keeping its disk |
+| `quickpod_destroy_pod` | End the rental and delete the disk |
 
 What an agent cannot do here, by design: run commands in a pod, read SSH keys, start a stopped pod, pass docker options, attach volumes, reserve, or touch machines, storage, payments and the account.
 
