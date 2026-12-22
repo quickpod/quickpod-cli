@@ -263,10 +263,10 @@ func TestPodsLogsWaitsForTheText(t *testing.T) {
 		case "/mypods_cpu", "/update/api/gpu_pods":
 			lists++
 			if silent || lists < 3 {
-				w.Write([]byte(`[{"Names":"p-1","action":"logs","command_successful":false,"logs":"old line"}]`))
+				w.Write([]byte(`[{"Names":"p-1","action":"logs","command_successful":false,"logs":"No Logs","responselog":"old line","output":"output of an earlier command"}]`))
 				return
 			}
-			w.Write([]byte(`[{"Names":"p-1","action":"logs","command_successful":true,"logs":"line one\r\n\u001b[31mred\u001b[0m\ttab\u0007\n"}]`))
+			w.Write([]byte(`[{"Names":"p-1","action":"logs","command_successful":true,"logs":"No Logs","responselog":"tail only","output":"line one\r\n\u001b[31mred\u001b[0m\ttab\u0007\n"}]`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}

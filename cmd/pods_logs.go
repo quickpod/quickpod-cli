@@ -68,17 +68,13 @@ func newPodsLogsCmd() *cobra.Command {
 				if !ok {
 					return fmt.Errorf("no %s pod %s in your pod list; if it is a %s pod, pass --kind %s", kind, podUUID, otherKind(kind), otherKind(kind))
 				}
-				text = app.StringValue(pod["logs"])
 				// The machine marks the queued request as done when it has delivered.
-				fresh = app.BoolValue(pod["command_successful"]) || !strings.EqualFold(app.StringValue(pod["action"]), "logs")
+				fresh = app.BoolValue(pod["command_successful"]) && strings.EqualFold(app.StringValue(pod["action"]), "logs")
+				text = app.PodLogText(pod, fresh)
 				if fresh || !time.Now().Before(deadline) {
 					break
 				}
 				time.Sleep(podLogInterval)
-			}
-			// "No Logs" is what the platform stores for an empty log.
-			if strings.EqualFold(strings.TrimSpace(text), "No Logs") {
-				text = ""
 			}
 			if !raw {
 				text = printableLog(text)
@@ -95,7 +91,7 @@ func newPodsLogsCmd() *cobra.Command {
 			}
 			switch {
 			case !fresh:
-				fmt.Fprintf(cmd.ErrOrStderr(), "The pod's machine has not delivered the log within %s; this is the last log it sent, if any. Run the command again in a few seconds.\n", wait)
+				fmt.Fprintf(cmd.ErrOrStderr(), "The pod's machine has not delivered the log within %s; this is the last text it reported, if any. Run the command again in a few seconds.\n", wait)
 			case text == "":
 				fmt.Fprintln(cmd.ErrOrStderr(), "The container has not written anything yet.")
 			}
