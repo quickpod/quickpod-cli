@@ -4,6 +4,7 @@ set -eu
 
 REPO="quickpod/quickpod-cli"
 BINARY_NAME="quickpod-cli"
+SHORT_NAME="quickpod"
 VERSION="${VERSION:-}"
 INSTALL_DIR="${INSTALL_DIR:-}"
 DRY_RUN="${DRY_RUN:-0}"
@@ -121,6 +122,7 @@ build_from_source() {
 		.
 	install_binary "$output_path" "$target_dir"
 	say "Installed ${BINARY_NAME} to ${target_dir}/${BINARY_NAME}"
+	link_short_name "$target_dir"
 	case ":${PATH}:" in
 		*":${target_dir}:"*) ;;
 		*) say "warning: ${target_dir} is not currently in PATH" ;;
@@ -172,6 +174,28 @@ install_binary() {
 	fi
 	cp "$source_path" "$target_dir/$BINARY_NAME"
 	chmod +x "$target_dir/$BINARY_NAME"
+}
+
+# The documentation and the program's own help call the command "quickpod".
+# Make that name work next to quickpod-cli, unless something else already
+# holds it: a file that is not our link is never replaced.
+link_short_name() {
+	target_dir="$1"
+	link_path="$target_dir/$SHORT_NAME"
+	if [ -L "$link_path" ]; then
+		case "$(readlink "$link_path")" in
+			"$BINARY_NAME"|"$target_dir/$BINARY_NAME") ;;
+			*) say "note: ${link_path} points elsewhere; left as it is. Use ${BINARY_NAME} instead of ${SHORT_NAME}"; return ;;
+		esac
+	elif [ -e "$link_path" ]; then
+		say "note: ${link_path} exists already; left as it is. Use ${BINARY_NAME} instead of ${SHORT_NAME}"
+		return
+	fi
+	if ln -sf "$BINARY_NAME" "$link_path" 2>/dev/null; then
+		say "The command is also available as ${SHORT_NAME}"
+	else
+		say "note: could not create ${link_path}. Use ${BINARY_NAME} instead of ${SHORT_NAME}"
+	fi
 }
 
 os="$(detect_os)"
@@ -230,6 +254,7 @@ binary_path="$tmp_dir/$BINARY_NAME"
 install_binary "$binary_path" "$resolved_install_dir"
 
 say "Installed ${BINARY_NAME} to ${resolved_install_dir}/${BINARY_NAME}"
+link_short_name "$resolved_install_dir"
 case ":${PATH}:" in
 	*":${resolved_install_dir}:"*) ;;
 	*) say "warning: ${resolved_install_dir} is not currently in PATH" ;;
