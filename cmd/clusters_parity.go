@@ -281,14 +281,29 @@ func newClusterJobsListCmd() *cobra.Command {
 	return cmd
 }
 
+// parseJobHeaderFlags turns "Name: value" flags into the headers of a job.
+func parseJobHeaderFlags(flags []string) (map[string]string, error) {
+	headers := make(map[string]string, len(flags))
+	for _, flag := range flags {
+		name, value, found := strings.Cut(flag, ":")
+		name = strings.TrimSpace(name)
+		if !found || name == "" || strings.ContainsAny(name, " \t") {
+			return nil, fmt.Errorf("--header must look like 'Name: value' (got a header without a name or a colon)")
+		}
+		headers[name] = strings.TrimSpace(value)
+	}
+	return headers, nil
+}
+
 func newClusterJobsCreateCmd() *cobra.Command {
 	var clusterID, serviceID int64
 	var method, path, payload, payloadFile, contentType string
 	var maxAttempts, timeout int
+	var headerFlags []string
 	cmd := &cobra.Command{
 		Use:     "create",
 		Short:   "Queue one request for a cluster service",
-		Example: "  quickpod clusters jobs create --cluster-id 12 --path /v1/completions --payload '{\"prompt\":\"hello\"}'\n  quickpod clusters jobs create --cluster-id 12 --service-id 3 --path /run --payload-file ./input.json",
+		Example: "  quickpod clusters jobs create --cluster-id 12 --path /v1/completions --payload '{\"prompt\":\"hello\"}'\n  quickpod clusters jobs create --cluster-id 12 --service-id 3 --path /run --payload-file ./input.json\n  quickpod clusters jobs create --cluster-id 12 --path /embed --payload '{\"inputs\":\"hello\"}' --header 'Authorization: Bearer app-key'",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireAuth(); err != nil {
 				return err
@@ -316,6 +331,13 @@ func newClusterJobsCreateCmd() *cobra.Command {
 			if maxAttempts > 0 {
 				body["max_attempts"] = maxAttempts
 			}
+			if len(headerFlags) > 0 {
+				headers, err := parseJobHeaderFlags(headerFlags)
+				if err != nil {
+					return err
+				}
+				body["headers"] = headers
+			}
 			if timeout > 0 {
 				body["timeout_seconds"] = timeout
 			}
@@ -332,6 +354,7 @@ func newClusterJobsCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&path, "path", "/", "request path on the service")
 	cmd.Flags().StringVar(&payload, "payload", "", "request body")
 	cmd.Flags().StringVar(&payloadFile, "payload-file", "", "read the request body from a file")
+	cmd.Flags().StringArrayVar(&headerFlags, "header", nil, "repeatable: 'Name: value' sent to the replica with the request (for an application that asks for its own key; stored encrypted, removed when the job ends, never returned)")
 	cmd.Flags().StringVar(&contentType, "content-type", "", "content type of the body (default application/json)")
 	cmd.Flags().IntVar(&maxAttempts, "max-attempts", 0, "attempts before the job counts as failed (default 3)")
 	cmd.Flags().IntVar(&timeout, "timeout", 0, "seconds one attempt may take (default 300)")

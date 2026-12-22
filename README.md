@@ -384,6 +384,7 @@ Queue requests (jobs) for a cluster. A job waits for a free replica, goes to tha
 
 ```bash
 ./quickpod clusters jobs create --cluster-id 12 --path /v1/completions --payload '{"prompt":"hello"}'
+./quickpod clusters jobs create --cluster-id 12 --path /embed --payload '{"inputs":"hello"}' --header 'Authorization: Bearer app-key'
 ./quickpod clusters jobs list --cluster-id 12
 ./quickpod clusters jobs get --cluster-id 12 --job-id 801 --output-only
 ```

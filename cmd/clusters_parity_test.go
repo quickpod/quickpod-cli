@@ -28,3 +28,15 @@ func TestCredentialPathSendsClusterRoutesToTheKeyForm(t *testing.T) {
 		t.Fatalf("a session keeps the console route, got %q", got)
 	}
 }
+
+func TestParseJobHeaderFlags(t *testing.T) {
+	got, err := parseJobHeaderFlags([]string{"Authorization: Bearer a:b", "X-Api-Key:k"})
+	if err != nil || got["Authorization"] != "Bearer a:b" || got["X-Api-Key"] != "k" {
+		t.Fatalf("headers not parsed: %v %v", got, err)
+	}
+	for _, bad := range []string{"no-colon", ": value", "Bad Name: v"} {
+		if _, err := parseJobHeaderFlags([]string{bad}); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
