@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"quickpod-cli/internal/app"
 )
@@ -242,5 +244,74 @@ func TestValidAgentKeyShape(t *testing.T) {
 		if validAgentKeyShape(bad) {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func TestPodsLogsWaitsForTheText(t *testing.T) {
+	oldInterval := podLogInterval
+	podLogInterval = time.Millisecond
+	defer func() { podLogInterval = oldInterval }()
+	var paths []string
+	lists := 0
+	silent := false
+	setupLoginTest(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/update/podlogs_cpu", "/update/api/podlogs":
+			w.Write([]byte(`{"message":"Pod logs fetched"}`))
+		case "/mypods_cpu", "/update/api/gpu_pods":
+			lists++
+			if silent || lists < 3 {
+				w.Write([]byte(`[{"Names":"p-1","action":"logs","command_successful":false,"logs":"old line"}]`))
+				return
+			}
+			w.Write([]byte(`[{"Names":"p-1","action":"logs","command_successful":true,"logs":"line one\r\n\u001b[31mred\u001b[0m\ttab\u0007\n"}]`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	run := func(args ...string) (string, string, error) {
+		var out, errOut bytes.Buffer
+		cmd := newPodsLogsCmd()
+		cmd.SetOut(&out)
+		cmd.SetErr(&errOut)
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return out.String(), errOut.String(), err
+	}
+
+	runtimeConfig.Token = "session-token"
+	apiClient.SetToken("session-token")
+	out, errOut, err := run("--pod", "p-1", "--kind", "cpu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "line one\n[31mred[0m\ttab\n" || errOut != "" {
+		t.Errorf("fresh log, control characters removed: %q / %q", out, errOut)
+	}
+	if lists != 3 || paths[0] != "/update/podlogs_cpu" || paths[1] != "/mypods_cpu" {
+		t.Errorf("queued, then polled until delivered: %d %v", lists, paths)
+	}
+
+	// An API key uses the key routes; --raw keeps the text as stored.
+	paths, lists = nil, 2
+	apiClient.SetToken(testAPIKey)
+	out, _, err = run("--pod", "p-1", "--raw")
+	if err != nil || !strings.Contains(out, "\x1b[31m") || paths[0] != "/update/api/podlogs" || paths[1] != "/update/api/gpu_pods" {
+		t.Errorf("key routes and raw text: %q %v %v", out, paths, err)
+	}
+
+	// A machine that does not deliver: the last log, and a note on stderr.
+	silent = true
+	out, errOut, err = run("--pod", "p-1", "--wait", "5ms")
+	if err != nil || out != "old line\n" || !strings.Contains(errOut, "has not delivered") {
+		t.Errorf("silent machine: %q / %q / %v", out, errOut, err)
+	}
+	if _, _, err = run("--pod", "p-2", "--wait", "5ms"); err == nil || !strings.Contains(err.Error(), "--kind cpu") {
+		t.Errorf("unknown pod: %v", err)
+	}
+	if _, _, err = run("--wait", "5ms"); err == nil {
+		t.Error("no pod accepted")
 	}
 }
