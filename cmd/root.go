@@ -17,7 +17,12 @@ var (
 	tokenOverride   string
 	apiKeyOverride  string
 	outputOverride  string
+	profileOverride string
 
+	// storedConfig is the config file as it is on disk; runtimeConfig is the
+	// active profile with the environment and the flags applied.
+	storedConfig  app.Config
+	activeProfile string
 	runtimeConfig app.Config
 	apiClient     *app.Client
 )
@@ -61,8 +66,12 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&tokenOverride, "token", "", "override the stored auth token or API key for this invocation")
 	rootCmd.PersistentFlags().StringVar(&apiKeyOverride, "api-key", "", "secure API key (qpk_...) for this invocation; with 'auth login' it is the key to validate and store")
 	rootCmd.PersistentFlags().StringVarP(&outputOverride, "output", "o", "", "output format: table or json")
+	rootCmd.PersistentFlags().StringVar(&profileOverride, "profile", "", "named credential to use (see 'quickpod profiles'); also QUICKPOD_PROFILE")
 
 	rootCmd.AddCommand(newAuthCmd())
+	rootCmd.AddCommand(newProfilesCmd())
+	rootCmd.AddCommand(newUpCmd())
+	rootCmd.AddCommand(newMCPCmd())
 	rootCmd.AddCommand(newSearchCmd())
 	rootCmd.AddCommand(newCatalogCmd())
 	rootCmd.AddCommand(newPodsCmd())
@@ -98,6 +107,10 @@ func shouldSkipRuntimeInit(cmd *cobra.Command) bool {
 	switch cmd.Name() {
 	case "version", "completion":
 		return true
+	case "serve":
+		// 'mcp serve' takes each caller's key from the request; it reads no
+		// stored credential.
+		return cmd.Parent() != nil && cmd.Parent().Name() == "mcp"
 	default:
 		return false
 	}
@@ -107,6 +120,17 @@ func initRuntime() error {
 	config, err := app.LoadConfig(configPath)
 	if err != nil {
 		return err
+	}
+	storedConfig = config
+	activeProfile = firstNonEmpty(profileOverride, os.Getenv("QUICKPOD_PROFILE"), config.CurrentProfile, app.DefaultProfile)
+	if !app.ValidProfileName(activeProfile) {
+		return fmt.Errorf("invalid profile name %q: use letters, digits, '-', '_' or '.'", activeProfile)
+	}
+	if activeProfile != app.DefaultProfile {
+		// A profile that does not exist yet is empty: 'auth login --profile NAME' creates it.
+		profile := config.Profiles[activeProfile]
+		config.Token = profile.Token
+		config.BaseURL = firstNonEmpty(profile.BaseURL, app.DefaultBaseURL)
 	}
 
 	if envBaseURL := strings.TrimSpace(os.Getenv("QUICKPOD_BASE_URL")); envBaseURL != "" {
@@ -153,8 +177,24 @@ func initRuntime() error {
 	return nil
 }
 
+// saveRuntimeConfig stores the active profile's credential and address (and
+// the output format) and leaves the other profiles as they are.
 func saveRuntimeConfig() error {
-	return app.SaveConfig(configPath, runtimeConfig)
+	out := storedConfig
+	out.Output = runtimeConfig.Output
+	if activeProfile == "" || activeProfile == app.DefaultProfile {
+		out.BaseURL, out.Token = runtimeConfig.BaseURL, runtimeConfig.Token
+	} else {
+		if out.Profiles == nil {
+			out.Profiles = map[string]app.Profile{}
+		}
+		out.Profiles[activeProfile] = app.Profile{BaseURL: runtimeConfig.BaseURL, Token: runtimeConfig.Token}
+	}
+	if err := app.SaveConfig(configPath, out); err != nil {
+		return err
+	}
+	storedConfig = out
+	return nil
 }
 
 func newCompletionCmd() *cobra.Command {

@@ -23,6 +23,10 @@ type podCreateOptions struct {
 	// by the command after it asked for the passphrase.
 	VolumeKey       string
 	VolumeMountPath string
+	// StopAfterMinutes and MaxSpendUSD are the pod's stop limit (--ttl,
+	// --max-spend): the pod stops by itself at the earlier of the two.
+	StopAfterMinutes int
+	MaxSpendUSD      float64
 }
 
 // buildPodCreateRequest checks the options and returns the request body.
@@ -108,6 +112,15 @@ func buildPodCreateRequest(o podCreateOptions) (map[string]any, error) {
 	} else if strings.TrimSpace(o.VolumeMountPath) != "" {
 		return nil, fmt.Errorf("--volume-mount-path goes with --volume-id")
 	}
+	if o.StopAfterMinutes < 0 || o.MaxSpendUSD < 0 {
+		return nil, fmt.Errorf("--ttl and --max-spend cannot be negative")
+	}
+	if o.StopAfterMinutes > 0 {
+		body["stop_after_minutes"] = o.StopAfterMinutes
+	}
+	if o.MaxSpendUSD > 0 {
+		body["max_spend_usd"] = o.MaxSpendUSD
+	}
 	return body, nil
 }
 
@@ -153,14 +166,14 @@ func podCreateEndpoint(kind string, job bool) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "", "gpu":
 		if job {
-			return "/update/createjob", nil
+			return podsAPIPath("createjob"), nil
 		}
-		return "/update/createpod", nil
+		return podsAPIPath("createpod"), nil
 	case "cpu":
 		if job {
-			return "/update/createjob_cpu", nil
+			return podsAPIPath("createjob_cpu"), nil
 		}
-		return "/update/createpod_cpu", nil
+		return podsAPIPath("createpod_cpu"), nil
 	}
 	return "", fmt.Errorf("--kind must be gpu or cpu")
 }

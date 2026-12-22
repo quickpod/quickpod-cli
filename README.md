@@ -426,6 +426,84 @@ Encrypted network volumes:
 ./quickpod security disable-2fa
 ```
 
+## One step: `quickpod up`
+
+```bash
+# cheapest RTX 4090, your image, stops by itself after 2 hours or before $3 are spent
+quickpod up --gpu 4090 --image ghcr.io/owner/image:tag --disk 50 --ttl 2h --max-spend 3
+
+# see what it would rent, rent nothing
+quickpod up --gpu A4000 --max-hourly 0.2 --template TEMPLATE_UUID --dry-run
+```
+
+`up` picks the cheapest offer that matches (`--gpu`, `--max-hourly`, `--min-vram`, `--gpus`), creates the pod and waits until it runs. The pod gets a stop limit of one hour unless you say otherwise (`--ttl`, `--max-spend`, or `--no-limit`).
+
+## Stop limits
+
+A pod with a stop limit stops by itself: after a time, before a spending cap is reached, or at the earlier of the two.
+
+```bash
+quickpod pods create --kind gpu --image owner/app:1 --offer 12345 --disk 50 --ttl 90m --max-spend 5 --wait
+quickpod pods limit --pod POD_UUID --ttl 2h          # change it, counted from now
+quickpod pods limit --pod POD_UUID --clear           # remove it
+quickpod pods wait --pod POD_UUID --for exited --timeout 3h
+```
+
+The limit covers the running price. It is checked every five minutes, stopping a pod clears it, and a stopped pod still costs storage until you destroy it.
+
+## Profiles
+
+```bash
+quickpod auth login --profile agent --api-key qpk_...
+quickpod profiles list
+quickpod --profile agent pods list        # or QUICKPOD_PROFILE=agent
+quickpod profiles use agent
+```
+
+## For AI agents: `quickpod mcp`
+
+`quickpod mcp` is a Model Context Protocol server: it gives an AI agent QuickPod as tools.
+
+```bash
+# 1. create an agent key in the console (Settings > Keys): a key with a daily budget and a pod maximum
+quickpod auth login --profile agent --api-key qpk_...
+# 2. add it to your agent
+claude mcp add quickpod -- quickpod --profile agent mcp
+```
+
+For clients configured by file:
+
+```json
+{ "mcpServers": { "quickpod": { "command": "quickpod", "args": ["--profile", "agent", "mcp"] } } }
+```
+
+| Tool | What it does |
+|---|---|
+| `quickpod_budget` | budget left for 24 hours, pods running, pods still allowed |
+| `quickpod_search_offers` | machines that can be rented now, cheapest first |
+| `quickpod_list_templates` | ready-made container templates |
+| `quickpod_create_pod` | rent an offer and start a container (pod or job), always with a stop limit |
+| `quickpod_list_pods`, `quickpod_pod_logs` | state, address, ports and the log of the agent's pods |
+| `quickpod_set_stop_limit` | a new limit, counted from now |
+| `quickpod_stop_pod`, `quickpod_destroy_pod` | stop, or end the rental |
+
+What an agent cannot do here, by design: run commands in a pod, read SSH keys, start a stopped pod, pass docker options, attach volumes, reserve, or touch machines, storage, payments and the account.
+
+Guardrails:
+
+- **Agent keys.** The server takes agent keys only. QuickPod itself holds such a key to its budget (what its pods cost at most until their stop limits, per 24 hours), its pod maximum and its own pods. `--allow-full-key` also takes an ordinary API key; then no budget applies.
+- **A stop limit on every pod**: `--default-ttl` (1h) when the agent names none, `--max-ttl` for the longest it may ask for.
+- **A price ceiling**: `--max-hourly 1.5` refuses dearer offers.
+- **Untrusted text.** Logs, names and descriptions come from containers, hosts and template authors. They reach the model in fields named `untrusted_*`, with a note that they are data, not instructions.
+
+### Serving many callers: `quickpod mcp serve`
+
+```bash
+quickpod mcp serve --listen 127.0.0.1:8765 --client-address-header CF-Connecting-IP
+```
+
+The same tools over HTTP: POST one JSON-RPC message to `/mcp`, the answer comes back as JSON. Each request carries its caller's agent key (`Authorization: Bearer qpk_...`). The server keeps no session, stores no key, and logs no key, argument or result. It takes agent keys only, refuses browser origins it was not told about, limits requests per key and per address, and never reads a key from the URL. Run it behind TLS.
+
 ## Output Formats
 
 Default output is table-oriented for interactive use.

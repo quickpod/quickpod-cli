@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -29,6 +30,8 @@ func newPodsCmd() *cobra.Command {
 	cmd.AddCommand(newPodLifecycleCmd("destroy"))
 	cmd.AddCommand(newPodLifecycleCmd("logs"))
 	cmd.AddCommand(newPodsRenameCmd())
+	cmd.AddCommand(newPodsLimitCmd())
+	cmd.AddCommand(newPodsWaitCmd())
 	cmd.AddCommand(newPodsAccessCmd())
 	cmd.AddCommand(newPodsSSHKeyCmd())
 
@@ -181,6 +184,9 @@ func newPodsCreateCmd() *cobra.Command {
 	var job bool
 	var options podCreateOptions
 	var volumePassphraseFile string
+	var ttl string
+	var wait bool
+	var waitTimeout time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -216,6 +222,9 @@ func newPodsCreateCmd() *cobra.Command {
 				}
 				options.VolumeKey = key
 			}
+			if options.StopAfterMinutes, err = parseTTL(ttl); err != nil {
+				return err
+			}
 			requestBody, err := buildPodCreateRequest(options)
 			if err != nil {
 				return err
@@ -224,7 +233,16 @@ func newPodsCreateCmd() *cobra.Command {
 			if err := postJSON(ctx, endpoint, requestBody, true, &response); err != nil {
 				return err
 			}
-			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedKeyValueRows(response, "status", "message", "pod_uuid", "template_uuid", "public_ipaddress", "public_ipaddr", "open_port_start", "open_port_end"))
+			if wait {
+				state, err := waitForPodState(ctx, kind, app.StringValue(response["pod_uuid"]), "running", waitTimeout)
+				response["state"] = state
+				if err != nil {
+					_ = renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedKeyValueRows(flattenStopLimit(response), "status", "pod_uuid", "state", "stop_at", "stops_in_minutes"))
+					return err
+				}
+			}
+			response = flattenStopLimit(response)
+			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedKeyValueRows(response, "status", "message", "pod_uuid", "state", "stop_at", "stops_in_minutes", "spend_until_stop_usd", "template_uuid", "public_ipaddress", "public_ipaddr", "open_port_start", "open_port_end"))
 		},
 	}
 
@@ -243,6 +261,10 @@ func newPodsCreateCmd() *cobra.Command {
 	cmd.Flags().IntVar(&options.VolumeID, "volume-id", 0, "network volume to attach (asks for its passphrase)")
 	cmd.Flags().StringVar(&options.VolumeMountPath, "volume-mount-path", "", "where the volume appears in the pod (default "+volumeDefaultMountPath+")")
 	cmd.Flags().StringVar(&volumePassphraseFile, "volume-passphrase-file", "", "file holding the volume passphrase (instead of the prompt or "+volumePassphraseEnv+")")
+	cmd.Flags().StringVar(&ttl, "ttl", "", "stop the pod by itself after this long: 90m, 2h, 1d (10 minutes to 30 days)")
+	cmd.Flags().Float64Var(&options.MaxSpendUSD, "max-spend", 0, "stop the pod before its running cost passes this many US dollars")
+	cmd.Flags().BoolVar(&wait, "wait", false, "wait until the pod runs")
+	cmd.Flags().DurationVar(&waitTimeout, "wait-timeout", 10*time.Minute, "how long --wait waits")
 	return cmd
 }
 
@@ -315,13 +337,13 @@ func newPodLifecycleCmd(action string) *cobra.Command {
 				return fmt.Errorf("--pod is required")
 			}
 
-			base := map[string]string{
-				"start":   "/update/startpod",
-				"stop":    "/update/stoppod",
-				"restart": "/update/restartpod",
-				"destroy": "/update/destroypod",
-				"logs":    "/update/podlogs",
-			}[action]
+			base := podsAPIPath(map[string]string{
+				"start":   "startpod",
+				"stop":    "stoppod",
+				"restart": "restartpod",
+				"destroy": "destroypod",
+				"logs":    "podlogs",
+			}[action])
 			if kind == "cpu" {
 				base += "_cpu"
 			}
