@@ -86,7 +86,7 @@ Each release includes SHA256 checksum files alongside the archives.
 Download and install the latest Linux amd64 release example:
 
 ```bash
-VERSION=v0.5.5
+VERSION=v0.5.6
 curl -L -o quickpod-cli.tar.gz "https://github.com/quickpod/quickpod-cli/releases/download/${VERSION}/quickpod-cli_${VERSION#v}_linux_amd64.tar.gz"
 tar -xzf quickpod-cli.tar.gz
 chmod +x quickpod-cli
@@ -375,6 +375,7 @@ Protect a service address with an access token and choose how requests are sprea
 ```bash
 ./quickpod clusters services access --cluster-id 12 --service-id 3 --require-token
 ./quickpod clusters services access --cluster-id 12 --service-id 3 --load-balancer least_connections --max-connections 1
+./quickpod clusters services access --cluster-id 12 --service-id 3 --failure-threshold 3 --restart-after-failures 6 --startup-grace 300
 curl -H "QuickPod-Access-Token: qpc_..." https://<service address>/
 ```
 
