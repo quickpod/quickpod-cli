@@ -161,13 +161,15 @@ func newClusterServicesAccessCmd() *cobra.Command {
 	var requireToken, open, rotate bool
 	var loadBalancer string
 	var maxConnections, timeout int
+	var failureThreshold, successThreshold, startupGrace, restartAfterFailures int
 	cmd := &cobra.Command{
 		Use:   "access",
 		Short: "Set who may call a service address and how its requests are spread",
-		Long:  "With --require-token the service address answers only requests that carry the service's access token (header QuickPod-Access-Token, or Authorization: Bearer). The token is printed once, when it is created or replaced.",
+		Long:  "With --require-token the service address answers only requests that carry the service's access token (header QuickPod-Access-Token, or Authorization: Bearer). The token is printed once, when it is created or replaced.\n\nHealth checks run about every 30 seconds. --failure-threshold and --success-threshold say how many checks in a row take a replica out or put it back; --restart-after-failures restarts the container of a replica that keeps failing (disk kept, one replica of a cluster at a time), and --startup-grace gives a slow application time to start first.",
 		Example: "  quickpod clusters services access --cluster-id 12 --service-id 3 --require-token\n" +
 			"  quickpod clusters services access --cluster-id 12 --service-id 3 --rotate-token\n" +
-			"  quickpod clusters services access --cluster-id 12 --service-id 3 --load-balancer least_connections --max-connections 1",
+			"  quickpod clusters services access --cluster-id 12 --service-id 3 --load-balancer least_connections --max-connections 1\n" +
+			"  quickpod clusters services access --cluster-id 12 --service-id 3 --failure-threshold 3 --restart-after-failures 6 --startup-grace 300",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireAuth(); err != nil {
 				return err
@@ -197,8 +199,33 @@ func newClusterServicesAccessCmd() *cobra.Command {
 			if cmd.Flags().Changed("timeout") {
 				payload["request_timeout_seconds"] = timeout
 			}
+			// Health check settings: sent only when given, so the others stay as they are.
+			if cmd.Flags().Changed("failure-threshold") {
+				if failureThreshold < 1 || failureThreshold > 10 {
+					return fmt.Errorf("--failure-threshold must be 1 to 10")
+				}
+				payload["failure_threshold"] = failureThreshold
+			}
+			if cmd.Flags().Changed("success-threshold") {
+				if successThreshold < 1 || successThreshold > 10 {
+					return fmt.Errorf("--success-threshold must be 1 to 10")
+				}
+				payload["success_threshold"] = successThreshold
+			}
+			if cmd.Flags().Changed("startup-grace") {
+				if startupGrace < 0 || startupGrace > 3600 {
+					return fmt.Errorf("--startup-grace must be 0 to 3600 seconds")
+				}
+				payload["startup_grace_seconds"] = startupGrace
+			}
+			if cmd.Flags().Changed("restart-after-failures") {
+				if restartAfterFailures != 0 && (restartAfterFailures < 2 || restartAfterFailures > 100) {
+					return fmt.Errorf("--restart-after-failures must be 0 (never) or 2 to 100")
+				}
+				payload["restart_after_failures"] = restartAfterFailures
+			}
 			if len(payload) == 0 {
-				return fmt.Errorf("nothing to change: give at least one of --require-token, --open, --rotate-token, --load-balancer, --max-connections, --timeout")
+				return fmt.Errorf("nothing to change: give at least one of --require-token, --open, --rotate-token, --load-balancer, --max-connections, --timeout, --failure-threshold, --success-threshold, --startup-grace, --restart-after-failures")
 			}
 			var response map[string]any
 			if err := putJSON(context.Background(), fmt.Sprintf("/update/auth/pod_clusters/%d/services/%d/access", clusterID, serviceID), payload, true, &response); err != nil {
@@ -206,7 +233,7 @@ func newClusterServicesAccessCmd() *cobra.Command {
 			}
 			flat := map[string]any{}
 			if service, ok := response["service"].(map[string]any); ok {
-				for _, key := range []string{"id", "name", "endpoint_url", "auth_required", "auth_token_hint", "load_balancer", "max_connections_per_replica", "request_timeout_seconds"} {
+				for _, key := range []string{"id", "name", "endpoint_url", "auth_required", "auth_token_hint", "load_balancer", "max_connections_per_replica", "request_timeout_seconds", "failure_threshold", "success_threshold", "startup_grace_seconds", "restart_after_failures"} {
 					flat[key] = service[key]
 				}
 			}
@@ -214,7 +241,7 @@ func newClusterServicesAccessCmd() *cobra.Command {
 				flat["access_token"] = token
 				fmt.Fprintln(os.Stderr, "The access token is shown once. Store it now.")
 			}
-			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedDisplayKeyValueRows(flat, "id", "name", "endpoint_url", "auth_required", "auth_token_hint", "access_token", "load_balancer", "max_connections_per_replica", "request_timeout_seconds"))
+			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, orderedDisplayKeyValueRows(flat, "id", "name", "endpoint_url", "auth_required", "auth_token_hint", "access_token", "load_balancer", "max_connections_per_replica", "request_timeout_seconds", "failure_threshold", "success_threshold", "startup_grace_seconds", "restart_after_failures"))
 		},
 	}
 	cmd.Flags().Int64Var(&clusterID, "cluster-id", 0, "cluster ID")
@@ -225,6 +252,10 @@ func newClusterServicesAccessCmd() *cobra.Command {
 	cmd.Flags().StringVar(&loadBalancer, "load-balancer", "", "round_robin or least_connections")
 	cmd.Flags().IntVar(&maxConnections, "max-connections", 0, "requests at a time per replica (0 = no limit)")
 	cmd.Flags().IntVar(&timeout, "timeout", 0, "seconds to wait for the first answer (0 = default)")
+	cmd.Flags().IntVar(&failureThreshold, "failure-threshold", 1, "failed checks in a row before a replica is taken out (1 to 10)")
+	cmd.Flags().IntVar(&successThreshold, "success-threshold", 1, "passed checks in a row before a replica is put back (1 to 10)")
+	cmd.Flags().IntVar(&startupGrace, "startup-grace", 0, "seconds a replica gets to start before restarts apply (0 to 3600)")
+	cmd.Flags().IntVar(&restartAfterFailures, "restart-after-failures", 0, "restart the replica's container after this many failed checks in a row (0 = never, or 2 to 100)")
 	return cmd
 }
 
