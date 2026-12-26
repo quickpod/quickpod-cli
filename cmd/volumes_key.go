@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"quickpod-cli/internal/app"
 	"quickpod-cli/internal/volumekey"
 )
 
@@ -73,8 +74,11 @@ func readVolumePassphrase(file string, confirm bool) (string, error) {
 }
 
 func volumePassphraseFromSources(file string) (passphrase string, typed bool, err error) {
+	if app.BrowserBuild {
+		return "", false, errors.New("an encrypted volume needs its passphrase, which the console terminal cannot ask for: use the console's own pages or the installed CLI")
+	}
 	if strings.TrimSpace(file) != "" {
-		data, err := os.ReadFile(file)
+		data, err := app.ReadLocalFile(file)
 		if err != nil {
 			return "", false, fmt.Errorf("--passphrase-file: %w", err)
 		}

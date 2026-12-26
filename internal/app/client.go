@@ -105,6 +105,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	}
 	if auth {
 		if c.Token == "" {
+			if BrowserBuild {
+				return fmt.Errorf("this command needs an account: sign in to the console first")
+			}
 			return fmt.Errorf("authentication required; run 'quickpod auth login', store a credential with 'quickpod auth set-token', or set QUICKPOD_TOKEN/QUICKPOD_API_KEY")
 		}
 		if IsAPIKeyCredential(c.Token) {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"strconv"
 	"strings"
 )
@@ -97,7 +96,7 @@ func SliceValue(item map[string]any, key string) []any {
 }
 
 func ReadJSONFile(path string) (map[string]any, error) {
-	data, err := os.ReadFile(path)
+	data, err := ReadLocalFile(path)
 	if err != nil {
 		return nil, err
 	}
