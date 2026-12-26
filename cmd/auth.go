@@ -434,9 +434,13 @@ func consoleOnlyError(action string) error {
 }
 
 func newAuthMeCmd() *cobra.Command {
+	var showAPIKey bool
 	cmd := &cobra.Command{
 		Use:   "me",
 		Short: "Show the currently authenticated user profile",
+		Long: "Show the currently authenticated user profile.\n\n" +
+			"The account's API key is a credential, so only its first and last characters are\n" +
+			"shown, in the table and in JSON output alike.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireAuth(); err != nil {
 				return err
@@ -445,6 +449,12 @@ func newAuthMeCmd() *cobra.Command {
 			var response map[string]any
 			if err := getJSON(ctx, "/update/auth/me", true, &response); err != nil {
 				return err
+			}
+			// A terminal's scrollback, a screen share or a CI log is no place
+			// for a credential: the key is shown whole only when asked for,
+			// and never in the console's CLI drawer.
+			if !showAPIKey || app.BrowserBuild {
+				maskProfileSecrets(response)
 			}
 			rows := [][]string{
 				{"id", app.StringValue(response["id"])},
@@ -457,7 +467,33 @@ func newAuthMeCmd() *cobra.Command {
 			return renderTableOrJSON(response, []string{"KEY", "VALUE"}, rows)
 		},
 	}
+	if !app.BrowserBuild {
+		cmd.Flags().BoolVar(&showAPIKey, "show-api-key", false, "print the account's API key in full instead of masked")
+	}
 	return cmd
+}
+
+// profileSecretFields are the fields of the /update/auth/me answer that are
+// credentials.
+var profileSecretFields = []string{"api_key", "apikey", "api_token", "token"}
+
+// maskProfileSecrets replaces every credential in a profile answer by its
+// masked form, so that neither the table nor the JSON output carries it.
+func maskProfileSecrets(profile map[string]any) {
+	for _, field := range profileSecretFields {
+		if value, ok := profile[field].(string); ok && value != "" {
+			profile[field] = maskSecret(value)
+		}
+	}
+}
+
+// maskSecret keeps the first and last four characters of a credential, enough
+// to tell two keys apart, and nothing of a short one.
+func maskSecret(value string) string {
+	if len(value) < 16 {
+		return "****"
+	}
+	return value[:4] + "..." + value[len(value)-4:]
 }
 
 func newAuthLogoutCmd() *cobra.Command {
