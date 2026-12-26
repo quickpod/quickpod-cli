@@ -2,8 +2,9 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"strings"
+
+	"quickpod-cli/internal/app"
 )
 
 // podCreateOptions is what `pods create` takes from its flags.
@@ -141,7 +142,7 @@ func splitEnvAssignment(entry string) (string, string, error) {
 // readEnvFile reads NAME=value lines the way docker's --env-file does: blank
 // lines and lines starting with # are skipped, values are taken literally.
 func readEnvFile(path string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
+	data, err := app.ReadLocalFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("--env-file: %w", err)
 	}

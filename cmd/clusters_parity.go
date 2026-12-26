@@ -343,7 +343,7 @@ func newClusterJobsCreateCmd() *cobra.Command {
 				return fmt.Errorf("--cluster-id is required")
 			}
 			if payloadFile != "" {
-				raw, err := os.ReadFile(payloadFile)
+				raw, err := app.ReadLocalFile(payloadFile)
 				if err != nil {
 					return err
 				}

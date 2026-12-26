@@ -15,6 +15,9 @@ import (
 
 func requireAuth() error {
 	if strings.TrimSpace(runtimeConfig.Token) == "" {
+		if app.BrowserBuild {
+			return errors.New("this command needs an account: sign in to the console first")
+		}
 		return errors.New("no auth credential configured; run 'quickpod auth login', use 'quickpod auth set-token', or set QUICKPOD_TOKEN/QUICKPOD_API_KEY")
 	}
 	return nil

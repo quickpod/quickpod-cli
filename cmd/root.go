@@ -25,6 +25,10 @@ var (
 	activeProfile string
 	runtimeConfig app.Config
 	apiClient     *app.Client
+
+	// flagRoot is rootCmd, set in init: initRuntime reads its flags and cannot
+	// name rootCmd itself (rootCmd refers to initRuntime).
+	flagRoot *cobra.Command
 )
 
 var rootCmd = &cobra.Command{
@@ -68,23 +72,32 @@ func init() {
 	rootCmd.PersistentFlags().StringVarP(&outputOverride, "output", "o", "", "output format: table or json")
 	rootCmd.PersistentFlags().StringVar(&profileOverride, "profile", "", "named credential to use (see 'quickpod profiles'); also QUICKPOD_PROFILE")
 
-	rootCmd.AddCommand(newAuthCmd())
-	rootCmd.AddCommand(newProfilesCmd())
-	rootCmd.AddCommand(newUpCmd())
-	rootCmd.AddCommand(newMCPCmd())
-	rootCmd.AddCommand(newSearchCmd())
-	rootCmd.AddCommand(newCatalogCmd())
-	rootCmd.AddCommand(newPodsCmd())
-	rootCmd.AddCommand(newClustersCmd())
-	rootCmd.AddCommand(newServerlessCmd())
-	rootCmd.AddCommand(newTemplatesCmd())
-	rootCmd.AddCommand(newMachinesCmd())
-	rootCmd.AddCommand(newStorageCmd())
-	rootCmd.AddCommand(newAccountCmd())
-	rootCmd.AddCommand(newSecurityCmd())
-	rootCmd.AddCommand(newStoreCmd())
-	rootCmd.AddCommand(newCompletionCmd())
-	rootCmd.AddCommand(&cobra.Command{
+	addCommands(rootCmd)
+	flagRoot = rootCmd
+	if app.BrowserBuild {
+		applyBrowserBuild(rootCmd)
+	}
+}
+
+// addCommands puts every command group under root.
+func addCommands(root *cobra.Command) {
+	root.AddCommand(newAuthCmd())
+	root.AddCommand(newProfilesCmd())
+	root.AddCommand(newUpCmd())
+	root.AddCommand(newMCPCmd())
+	root.AddCommand(newSearchCmd())
+	root.AddCommand(newCatalogCmd())
+	root.AddCommand(newPodsCmd())
+	root.AddCommand(newClustersCmd())
+	root.AddCommand(newServerlessCmd())
+	root.AddCommand(newTemplatesCmd())
+	root.AddCommand(newMachinesCmd())
+	root.AddCommand(newStorageCmd())
+	root.AddCommand(newAccountCmd())
+	root.AddCommand(newSecurityCmd())
+	root.AddCommand(newStoreCmd())
+	root.AddCommand(newCompletionCmd())
+	root.AddCommand(&cobra.Command{
 		Use:   "version",
 		Short: "Print the CLI version",
 		Args:  cobra.NoArgs,
@@ -97,7 +110,7 @@ func init() {
 			fmt.Fprintln(os.Stdout, "quickpod-cli "+version.String())
 		},
 	})
-	rootCmd.Commands()[len(rootCmd.Commands())-1].Flags().Bool("verbose", false, "print version, commit, and build metadata")
+	root.Commands()[len(root.Commands())-1].Flags().Bool("verbose", false, "print version, commit, and build metadata")
 }
 
 func shouldSkipRuntimeInit(cmd *cobra.Command) bool {
@@ -117,9 +130,19 @@ func shouldSkipRuntimeInit(cmd *cobra.Command) bool {
 }
 
 func initRuntime() error {
-	config, err := app.LoadConfig(configPath)
-	if err != nil {
-		return err
+	// The console build has no config file: its credential is the console
+	// session, handed over by the page in QUICKPOD_TOKEN.
+	config := app.DefaultConfig()
+	if app.BrowserBuild {
+		if name := firstChangedFlag(flagRoot, browserRefusedFlags); name != "" {
+			return browserFlagError(name)
+		}
+	} else {
+		loaded, err := app.LoadConfig(configPath)
+		if err != nil {
+			return err
+		}
+		config = loaded
 	}
 	storedConfig = config
 	activeProfile = firstNonEmpty(profileOverride, os.Getenv("QUICKPOD_PROFILE"), config.CurrentProfile, app.DefaultProfile)

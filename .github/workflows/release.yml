@@ -37,6 +37,11 @@ jobs:
           - goos: windows
             goarch: amd64
             archive: zip
+          # The console build: the CLI as a WebAssembly module for the terminal
+          # in console.quickpod.io, packed with the loader of the same Go version.
+          - goos: js
+            goarch: wasm
+            archive: tar.gz
 
     steps:
       - name: Check out source
@@ -70,6 +75,9 @@ jobs:
           if [[ "${{ matrix.goos }}" == "windows" ]]; then
             BINARY_NAME="quickpod-cli.exe"
           fi
+          if [[ "${{ matrix.goos }}" == "js" ]]; then
+            BINARY_NAME="quickpod.wasm"
+          fi
 
           ARCHIVE_BASENAME="quickpod-cli_${VERSION#v}_${{ matrix.goos }}_${{ matrix.goarch }}"
 
@@ -96,6 +104,13 @@ jobs:
             -ldflags "-s -w -X quickpod-cli/internal/version.Version=${VERSION} -X quickpod-cli/internal/version.Commit=${COMMIT} -X quickpod-cli/internal/version.BuildDate=${BUILD_DATE}" \
             -o "dist/${BINARY_NAME}" \
             .
+          if [[ "${GOOS}" == "js" ]]; then
+            # wasm_exec.js must be the one of the Go version that built the module.
+            GOROOT_DIR="$(GOOS= GOARCH= go env GOROOT)"
+            LOADER="${GOROOT_DIR}/lib/wasm/wasm_exec.js"
+            [[ -f "$LOADER" ]] || LOADER="${GOROOT_DIR}/misc/wasm/wasm_exec.js"
+            cp "$LOADER" dist/wasm_exec.js
+          fi
 
       - name: Package archive
         shell: bash
@@ -107,7 +122,11 @@ jobs:
             zip -q "../release/${ARCHIVE_BASENAME}.zip" "${BINARY_NAME}"
             cd ..
           else
-            tar -C dist -czf "release/${ARCHIVE_BASENAME}.tar.gz" "${BINARY_NAME}"
+            PACKAGE_FILES=("${BINARY_NAME}")
+            if [[ "${{ matrix.goos }}" == "js" ]]; then
+              PACKAGE_FILES+=("wasm_exec.js")
+            fi
+            tar -C dist -czf "release/${ARCHIVE_BASENAME}.tar.gz" "${PACKAGE_FILES[@]}"
           fi
           sha256sum "release/${ARCHIVE_BASENAME}.${{ matrix.archive }}" > "release/${ARCHIVE_BASENAME}.${{ matrix.archive }}.sha256"
 

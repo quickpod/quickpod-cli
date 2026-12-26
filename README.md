@@ -86,7 +86,7 @@ Each release includes SHA256 checksum files alongside the archives.
 Download and install the latest Linux amd64 release example:
 
 ```bash
-VERSION=v0.5.6
+VERSION=v0.6.0
 curl -L -o quickpod-cli.tar.gz "https://github.com/quickpod/quickpod-cli/releases/download/${VERSION}/quickpod-cli_${VERSION#v}_linux_amd64.tar.gz"
 tar -xzf quickpod-cli.tar.gz
 chmod +x quickpod-cli
@@ -544,6 +544,27 @@ quickpod mcp serve --listen 127.0.0.1:8765 --client-address-header CF-Connecting
 ```
 
 The same tools over HTTP: POST one JSON-RPC message to `/mcp`, the answer comes back as JSON. Each request carries its caller's agent key (`Authorization: Bearer qpk_...`). The server keeps no session, stores no key, and logs no key, argument or result. It takes agent keys only, refuses browser origins it was not told about, limits requests per key and per address, and never reads a key from the URL. Run it behind TLS.
+
+## In the console: the browser build
+
+The terminal in console.quickpod.io is this CLI, built as a WebAssembly module (`GOOS=js GOARCH=wasm`).
+It works with the account that is signed in to the console: the page hands its session to each command
+(`QUICKPOD_TOKEN`) together with its API address (`QUICKPOD_BASE_URL`). Nothing is stored and no API key is made.
+
+```bash
+GOOS=js GOARCH=wasm go build -ldflags "-s -w" -o quickpod.wasm .
+cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" .   # Go 1.23: misc/wasm/wasm_exec.js
+```
+
+Every release carries both files as `quickpod-cli_VERSION_js_wasm.tar.gz`; the console pins one release by its checksum.
+
+What the browser build leaves out, because a browser tab has no files, no hidden prompt and nothing to store:
+
+- `auth login`, `auth google`, `auth github`, `auth signup`, `auth logout`, `auth token`, `auth set-token`, `profiles`
+- `mcp`, `completion`
+- `security` commands that change two-factor authentication (`security 2fa-status` stays)
+- `--config`, `--base-url`, `--token`, `--api-key`, `--profile`: refused, so a pasted command can only reach the console's own API with the console's own session
+- flags that name a file (`--file`, `--env-file`, `--payload-file`, `--out`, `--passphrase-file`) answer with a plain refusal, and so does a command that needs a volume passphrase
 
 ## Output Formats
 

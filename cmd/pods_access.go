@@ -304,6 +304,9 @@ func newPodsSSHKeyCmd() *cobra.Command {
 // writePrivateKeyFile writes key to path with mode 0600. An existing file is
 // kept unless force is set; nothing is ever written with wider permissions.
 func writePrivateKeyFile(path, key string, force bool) error {
+	if app.BrowserBuild {
+		return fmt.Errorf("--out is not available in the console terminal (it has no files); without --out the key is printed")
+	}
 	path = expandHome(path)
 	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
 	if force {
