@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -189,4 +190,83 @@ func TestAPIKeyDisplayPrefixHidesSecret(t *testing.T) {
 	if got := apiKeyDisplayPrefix(testAPIKey); got != "qpk_0123456789abcdef" {
 		t.Fatalf("got %q", got)
 	}
+}
+
+func TestMaskSecret(t *testing.T) {
+	if got := maskSecret("0123456789abcdefghij"); got != "0123...ghij" {
+		t.Fatalf("got %q", got)
+	}
+	if got := maskSecret("short-key"); got != "****" {
+		t.Fatalf("a short value must be hidden whole, got %q", got)
+	}
+}
+
+func TestMaskProfileSecretsHidesTheKeyAndKeepsTheRest(t *testing.T) {
+	const key = "0123456789abcdefghijklmnopqrstuv"
+	profile := map[string]any{"id": float64(7), "email": "a@example.test", "api_key": key, "credit": 1.5}
+	maskProfileSecrets(profile)
+	if got := profile["api_key"]; got != "0123...stuv" {
+		t.Fatalf("api_key = %v", got)
+	}
+	if profile["email"] != "a@example.test" || profile["id"] != float64(7) {
+		t.Fatalf("other fields changed: %v", profile)
+	}
+}
+
+func TestAuthMeMasksTheKeyByDefault(t *testing.T) {
+	const key = "0123456789abcdefghijklmnopqrstuv"
+	setupLoginTest(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":7,"email":"a@example.test","api_key":"` + key + `"}`))
+	})
+	runtimeConfig.Token = "session-token"
+	apiClient.SetToken("session-token")
+
+	for _, output := range []string{"table", "json"} {
+		runtimeConfig.Output = output
+		out := captureStdout(t, func() {
+			cmd := newAuthMeCmd()
+			cmd.SetArgs(nil)
+			if err := cmd.Execute(); err != nil {
+				t.Fatalf("%s: %v", output, err)
+			}
+		})
+		if strings.Contains(out, key) {
+			t.Fatalf("%s output carries the whole key:\n%s", output, out)
+		}
+		if !strings.Contains(out, "0123...stuv") {
+			t.Fatalf("%s output lacks the masked key:\n%s", output, out)
+		}
+	}
+
+	runtimeConfig.Output = "table"
+	out := captureStdout(t, func() {
+		cmd := newAuthMeCmd()
+		cmd.SetArgs([]string{"--show-api-key"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(out, key) {
+		t.Fatalf("--show-api-key must print the key:\n%s", out)
+	}
+}
+
+// captureStdout returns what fn prints on standard output.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	old := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = writer
+	done := make(chan string)
+	go func() {
+		data, _ := io.ReadAll(reader)
+		done <- string(data)
+	}()
+	fn()
+	os.Stdout = old
+	_ = writer.Close()
+	return <-done
 }
