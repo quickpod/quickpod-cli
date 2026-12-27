@@ -40,8 +40,8 @@ type Tool struct {
 	// InputSchema is a JSON Schema object.
 	InputSchema map[string]any
 	// ReadOnly: the tool changes nothing. Destructive: it deletes something, or
-	// ends or cuts short something that is running (a client then asks the
-	// person first).
+	// ends or cuts short something that is running, or spends money (a client
+	// then asks the person first).
 	ReadOnly    bool
 	Destructive bool
 	Handler     func(ctx context.Context, args map[string]any) (any, error)

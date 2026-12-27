@@ -134,7 +134,7 @@ func Tools(opts Options) []mcp.Tool {
 			Handler:     t.guard(t.getTemplate),
 		},
 		{
-			Name: "quickpod_create_pod", Title: "Create a pod",
+			Name: "quickpod_create_pod", Title: "Create a pod", Destructive: true,
 			Description: "Rents an offer and starts a container on it. Costs money from the moment it runs. Give template_uuid or image. " +
 				"The pod always gets a stop limit: stop_after_minutes, max_spend_usd or both (the earlier one counts); " +
 				fmt.Sprintf("without either it stops after %d minutes. ", opts.DefaultStopAfterMinutes) +
