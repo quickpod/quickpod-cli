@@ -167,7 +167,7 @@ func Tools(opts Options) []mcp.Tool {
 			Handler:     t.guard(t.podLogs),
 		},
 		{
-			Name: "quickpod_pod_access", Title: "Pod address, ports and who may connect",
+			Name: "quickpod_pod_access", Title: "Pod address, ports and who may connect", Destructive: true,
 			Description: "A pod's address and ports (public port number, container port, purpose) and the addresses allowed to connect. Ports are private until an address is allowed: " +
 				"give allow_address to let one public address in for a limited time, revoke_address to take it back. A port cannot be made public here.",
 			InputSchema: schema(map[string]any{
@@ -179,13 +179,13 @@ func Tools(opts Options) []mcp.Tool {
 			Handler: t.guard(t.podAccess),
 		},
 		{
-			Name: "quickpod_set_stop_limit", Title: "Change a pod's stop limit",
+			Name: "quickpod_set_stop_limit", Title: "Change a pod's stop limit", Destructive: true,
 			Description: "Sets a new stop limit on a running pod, counted from now: stop_after_minutes, max_spend_usd or both. A limit cannot be removed here.",
 			InputSchema: schema(map[string]any{"pod_uuid": podUUID, "stop_after_minutes": stopAfter, "max_spend_usd": maxSpend}, "pod_uuid"),
 			Handler:     t.guard(t.setStopLimit),
 		},
 		{
-			Name: "quickpod_stop_pod", Title: "Stop a pod",
+			Name: "quickpod_stop_pod", Title: "Stop a pod", Destructive: true,
 			Description: "Stops a pod. Its disk is kept and still costs storage; only the account owner can start it again. Use quickpod_destroy_pod when the work is done.",
 			InputSchema: schema(map[string]any{"kind": kind, "pod_uuid": podUUID}, "kind", "pod_uuid"),
 			Handler:     t.guard(t.lifecycle("stoppod")),
