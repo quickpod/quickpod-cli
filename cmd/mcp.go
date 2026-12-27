@@ -122,6 +122,7 @@ func newMCPServeCmd() *cobra.Command {
 	var origins []string
 	var perMinute int
 	var oauth mcp.OAuth
+	var domainChallenges []string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the MCP server over HTTP for many callers, each with their own agent key",
@@ -181,6 +182,18 @@ func newMCPServeCmd() *cobra.Command {
 			})
 			mux := http.NewServeMux()
 			mux.Handle(path, handler)
+			seenChallenge := map[string]bool{}
+			for _, setting := range domainChallenges {
+				name, token, err := mcp.ParseDomainChallenge(setting)
+				if err != nil {
+					return fmt.Errorf("--domain-challenge: %w", err)
+				}
+				if seenChallenge[name] {
+					return fmt.Errorf("--domain-challenge: %s is given twice", name)
+				}
+				seenChallenge[name] = true
+				mcp.RegisterDomainChallenge(mux, name, token)
+			}
 			if resourceMetadataURL != "" {
 				oauth.Register(mux)
 			}
@@ -227,6 +240,7 @@ func newMCPServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&oauth.TokenEndpoint, "oauth-token-url", "", "where the application exchanges its code for an agent key")
 	cmd.Flags().StringVar(&oauth.RegistrationEndpoint, "oauth-register-url", "", "where an application registers itself")
 	cmd.Flags().StringVar(&oauth.RevocationEndpoint, "oauth-revoke-url", "", "where an application gives its key back (optional)")
+	cmd.Flags().StringArrayVar(&domainChallenges, "domain-challenge", nil, "name=token: serve the token as plain text at /.well-known/<name>, for a directory that asks for proof of the host (repeatable)")
 	cmd.Flags().StringVar(&oauth.Documentation, "oauth-docs-url", "", "a page for people about connecting an application (optional)")
 	cmd.Flags().StringVar(&addressHeader, "client-address-header", "", "header that carries the caller's address, set by YOUR proxy (e.g. CF-Connecting-IP); empty: the connection's address")
 	return cmd
