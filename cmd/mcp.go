@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -120,13 +121,18 @@ func newMCPServeCmd() *cobra.Command {
 	var listen, path, apiURL, addressHeader string
 	var origins []string
 	var perMinute int
+	var oauth mcp.OAuth
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the MCP server over HTTP for many callers, each with their own agent key",
 		Long: "Serves the same tools over HTTP (POST a JSON-RPC message, the answer comes back as JSON).\n" +
 			"Each request carries its caller's agent key (Authorization: Bearer qpk_...); the server stores\n" +
 			"no key, keeps no session and writes no key, argument or result to its log. Only agent keys are\n" +
-			"taken. Put it behind TLS; it listens on the loopback address unless told otherwise.",
+			"taken. Put it behind TLS; it listens on the loopback address unless told otherwise.\n\n" +
+			"With --oauth-resource the server also tells MCP clients how a person signs in instead of pasting a\n" +
+			"key: it publishes the two discovery documents under /.well-known/ and names them in its 401 answer.\n" +
+			"It still issues and stores nothing: the sign-in happens at the addresses you give, and the access\n" +
+			"token that comes back is an agent key.",
 		Example: "  quickpod mcp serve --listen 127.0.0.1:8765\n  quickpod mcp serve --listen 0.0.0.0:8765 --client-address-header CF-Connecting-IP --max-hourly 5",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -142,6 +148,20 @@ func newMCPServeCmd() *cobra.Command {
 				return fmt.Errorf("--path must start with /")
 			}
 			logger := log.New(os.Stderr, "", log.LstdFlags|log.LUTC)
+			// Sign-in for people (OAuth): on when --oauth-resource is given.
+			resourceMetadataURL := ""
+			if oauth.Resource != "" {
+				oauth.Scopes = []string{"pods:read", "pods:write"}
+				if err := oauth.Validate(); err != nil {
+					return fmt.Errorf("--oauth-*: %w", err)
+				}
+				if u, err := url.Parse(oauth.Resource); err != nil || u.EscapedPath() != path {
+					return fmt.Errorf("--oauth-resource must end in the endpoint's path %s", path)
+				}
+				resourceMetadataURL = oauth.ResourceMetadataURL()
+			} else if oauth.AuthorizationEndpoint != "" || oauth.TokenEndpoint != "" || oauth.RegistrationEndpoint != "" || oauth.RevocationEndpoint != "" {
+				return fmt.Errorf("--oauth-resource is required with the other --oauth flags")
+			}
 			handler := mcp.HTTPHandler(mcp.HTTPOptions{
 				NewServer: func(credential string) *mcp.Server {
 					opts := base
@@ -156,9 +176,14 @@ func newMCPServeCmd() *cobra.Command {
 				RequestsPerMinute: perMinute,
 				ClientAddress:     func(r *http.Request) string { return clientAddress(r, addressHeader) },
 				Logf:              logger.Printf,
+
+				ResourceMetadataURL: resourceMetadataURL,
 			})
 			mux := http.NewServeMux()
 			mux.Handle(path, handler)
+			if resourceMetadataURL != "" {
+				oauth.Register(mux)
+			}
 			mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/plain")
 				_, _ = w.Write([]byte("ok\n"))
@@ -182,6 +207,9 @@ func newMCPServeCmd() *cobra.Command {
 				_ = server.Shutdown(shutdown)
 			}()
 			logger.Printf("quickpod mcp %s: listening on %s%s, API %s, agent keys only", version.String(), listen, path, apiBase)
+			if resourceMetadataURL != "" {
+				logger.Printf("sign-in for people (OAuth) announced: resource %s, authorization at %s", oauth.Resource, oauth.AuthorizationEndpoint)
+			}
 			if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				return err
 			}
@@ -194,6 +222,12 @@ func newMCPServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&apiURL, "api-url", app.DefaultBaseURL, "QuickPod API the tools call")
 	cmd.Flags().StringSliceVar(&origins, "allowed-origin", nil, "browser Origin allowed to call (repeatable); any other Origin is refused")
 	cmd.Flags().IntVar(&perMinute, "requests-per-minute", 120, "requests per minute for one key")
+	cmd.Flags().StringVar(&oauth.Resource, "oauth-resource", "", "this endpoint's public address (https://host/mcp); given: announce sign-in for people (OAuth) with the addresses below")
+	cmd.Flags().StringVar(&oauth.AuthorizationEndpoint, "oauth-authorize-url", "", "where a person approves the application (the console's approval page)")
+	cmd.Flags().StringVar(&oauth.TokenEndpoint, "oauth-token-url", "", "where the application exchanges its code for an agent key")
+	cmd.Flags().StringVar(&oauth.RegistrationEndpoint, "oauth-register-url", "", "where an application registers itself")
+	cmd.Flags().StringVar(&oauth.RevocationEndpoint, "oauth-revoke-url", "", "where an application gives its key back (optional)")
+	cmd.Flags().StringVar(&oauth.Documentation, "oauth-docs-url", "", "a page for people about connecting an application (optional)")
 	cmd.Flags().StringVar(&addressHeader, "client-address-header", "", "header that carries the caller's address, set by YOUR proxy (e.g. CF-Connecting-IP); empty: the connection's address")
 	return cmd
 }
