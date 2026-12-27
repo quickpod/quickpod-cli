@@ -86,7 +86,7 @@ Each release includes SHA256 checksum files alongside the archives.
 Download and install the latest Linux amd64 release example:
 
 ```bash
-VERSION=v0.6.1
+VERSION=v0.6.2
 curl -L -o quickpod-cli.tar.gz "https://github.com/quickpod/quickpod-cli/releases/download/${VERSION}/quickpod-cli_${VERSION#v}_linux_amd64.tar.gz"
 tar -xzf quickpod-cli.tar.gz
 chmod +x quickpod-cli
@@ -544,6 +544,21 @@ quickpod mcp serve --listen 127.0.0.1:8765 --client-address-header CF-Connecting
 ```
 
 The same tools over HTTP: POST one JSON-RPC message to `/mcp`, the answer comes back as JSON. Each request carries its caller's agent key (`Authorization: Bearer qpk_...`). The server keeps no session, stores no key, and logs no key, argument or result. It takes agent keys only, refuses browser origins it was not told about, limits requests per key and per address, and never reads a key from the URL. Run it behind TLS.
+
+#### Sign-in for people (OAuth)
+
+```bash
+quickpod mcp serve --listen 0.0.0.0:8765 \
+  --oauth-resource https://mcp.quickpod.io/mcp \
+  --oauth-authorize-url https://console.quickpod.io/oauth/authorize \
+  --oauth-token-url https://api.quickpod.org/update/mcp_oauth/token \
+  --oauth-register-url https://api.quickpod.org/update/mcp_oauth/register \
+  --oauth-revoke-url https://api.quickpod.org/update/mcp_oauth/revoke
+```
+
+With `--oauth-resource` an MCP client that connects without a key is told how a person signs in: the 401 answer names `/.well-known/oauth-protected-resource/mcp`, and `/.well-known/oauth-authorization-server` names the three addresses above. The client registers itself, opens the console's approval page, the account holder chooses a daily budget, a pod maximum and a stop limit, and the client gets an agent key as its access token. That key is listed and revoked on the console's AI Agents page like one made by hand.
+
+The server itself is unchanged by this: it publishes two fixed documents, issues nothing, stores nothing and holds no secret. Pasting an agent key keeps working. Without `--oauth-resource` nothing is announced.
 
 ## In the console: the browser build
 

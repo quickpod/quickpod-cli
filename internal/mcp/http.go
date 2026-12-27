@@ -30,6 +30,9 @@ type HTTPOptions struct {
 	ClientAddress func(r *http.Request) string
 	// Logf gets one line per refused request; never a credential.
 	Logf func(format string, args ...any)
+	// ResourceMetadataURL, when set, is named in the 401 answer, so an MCP
+	// client can find out how a person signs in (see OAuth).
+	ResourceMetadataURL string
 }
 
 // HTTPHandler serves MCP over HTTP on one path: POST a JSON-RPC message, get
@@ -82,7 +85,11 @@ func HTTPHandler(opts HTTPOptions) http.Handler {
 				httpError(w, http.StatusTooManyRequests, "too many requests")
 				return
 			}
-			w.Header().Set("WWW-Authenticate", `Bearer realm="quickpod-mcp"`)
+			challenge := `Bearer realm="quickpod-mcp"`
+			if opts.ResourceMetadataURL != "" {
+				challenge += `, resource_metadata="` + opts.ResourceMetadataURL + `"`
+			}
+			w.Header().Set("WWW-Authenticate", challenge)
 			httpError(w, http.StatusUnauthorized, "send a QuickPod agent key: Authorization: Bearer qpk_...")
 			return
 		}
