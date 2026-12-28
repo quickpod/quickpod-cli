@@ -69,7 +69,7 @@ func newSearchKindCmd(kind string) *cobra.Command {
 	cmd.Flags().IntVar(&minCount, "min-count", 0, "minimum GPU or CPU count")
 	cmd.Flags().IntVar(&maxCount, "max-count", 0, "maximum GPU or CPU count")
 	cmd.Flags().Float64Var(&minReliability, "min-reliability", 0, "minimum reliability score")
-	cmd.Flags().BoolVar(&verifiedOnly, "verified-only", false, "show only verified hosts")
+	cmd.Flags().BoolVar(&verifiedOnly, "verified-only", false, "show only machines marked Tested by QuickPod")
 	cmd.Flags().IntVar(&limit, "limit", 25, "maximum rows to print; 0 prints all rows")
 	cmd.Flags().StringVar(&sortBy, "sort", "hourly_cost", "sort key such as hourly_cost, reliability, num_gpus, cpus, offer_name")
 	cmd.Flags().BoolVar(&desc, "desc", false, "sort descending")

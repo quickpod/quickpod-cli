@@ -121,7 +121,7 @@ func newAuthOAuthLoginCmd(provider string) *cobra.Command {
 	cmd.Flags().StringVar(&redirectURI, "redirect-uri", "", "redirect URI used in the OAuth authorization request")
 	cmd.Flags().StringVar(&userType, "user-type", "", "required for first-time OAuth signup: user or host")
 	cmd.Flags().StringVar(&affiliatedWith, "affiliated-with", "", "optional affiliation code for first-time OAuth signup")
-	cmd.Flags().StringVar(&twoFactorCode, "two-factor-code", "", "two-factor code for email or TOTP login")
+	cmd.Flags().StringVar(&twoFactorCode, "two-factor-code", "", "two-factor code for email, TOTP or SMS login")
 	cmd.Flags().StringVar(&clientID, "client-id", "", "OAuth client ID used only for --print-auth-url")
 	cmd.Flags().BoolVar(&printAuthURL, "print-auth-url", false, "print the provider authorization URL instead of exchanging a code")
 	return cmd
